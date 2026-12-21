@@ -90,6 +90,26 @@ Extractor ──> Cleaner ──> Normalizer ──> Segmenter ──> TTS engin
 | App | `app.py` + `static/index.html` | FastAPI on 127.0.0.1; REST open/upload/process/profiles; WebSocket `/ws/play/{session}` streams chunk JSON + in-memory WAV frames (or text for browser TTS). UI: 1 Document → 2 Listen → 3 Text, skip-preview collapsed. |
 | CLI / scripts | `cli.py`, `scripts/bakeoff.py`, `scripts/download_models.py` | `info/preview/speak(--dry-run)/serve`; bake-off (Junco vs Pocket, `--wer` needs `faster-whisper`, not a project dep); approved downloads with manifest SHA-256 verify. |
 
+### 3.1 Architecture rules (hexagonal / SOLID — user requirement, 2026-12-21)
+
+- **Domain core** (no framework imports): `blocks.py`, `cleaner/`,
+  `normalizer.py`, `segmenter.py`, voice profile model/validation in
+  `voices.py`.
+- **Application services** (`application/`): orchestration + business rules
+  (e.g. `voice_resolution.resolve_voice`). Depend only on ports (protocols /
+  lookup callables), never on FastAPI/filesystem directly.
+- **Ports:** `tts.base.TtsEngine`, `extractors.base.Extractor`, profile
+  lookup callable in voice resolution, engine/player callback interfaces.
+- **Driven adapters** (implement ports): `extractors/*`, `tts/*` engines,
+  JSON file storage in `voices.py` (swap to SQLite behind the same functions
+  if ever needed).
+- **Driving adapters** (thin): `app.py` (FastAPI controllers only — parse,
+  call services, serialize), `cli.py`, `static/index.html`.
+- New features: put rules in domain/application first, adapters second;
+  `app.py` must not grow business logic. Existing modules already map onto
+  these layers; migrate incrementally when touching an area (no big-bang
+  rewrite). One responsibility per module; depend on abstractions (SOLID).
+
 ## 4. Applied work log (append-only)
 
 | Commit | What | Verification |

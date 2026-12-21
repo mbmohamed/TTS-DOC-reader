@@ -74,16 +74,19 @@ class PocketEngine(TtsEngine):
         voice_wav = (opts or {}).get("pocket_voice_wav") or os.environ.get("POCKET_VOICE_WAV")
         if voice_wav:
             self.voices = [str(voice_wav)]
+        self.load_warnings: list[str] = []
         try:
             _ = as_float32(self._tts.generate("Ready.", voice=self.voices[0]))  # warmup, in memory
         except Exception as exc:
-            raise EngineUnavailable(
-                "Pocket TTS voice embeddings are fetched from the gated "
-                "kyutai/pocket-tts HF repo (401). To use predefined voices: "
-                "accept the gated terms, set HF_TOKEN (or `hf auth login`), "
-                "then retry — embeddings download once into the HF cache. "
-                f"Or supply a local voice WAV via pocket_voice_wav/POCKET_VOICE_WAV. "
-                f"Underlying error: {exc}") from exc
+            # Degrade, don't fail: cloned-voice (file path) synthesis does not
+            # need the gated predefined embeddings, so the engine can still
+            # serve profiles. Callers check load_warnings and fall back to
+            # Junco when a *preset* voice was requested.
+            self.load_warnings.append(
+                "Pocket predefined voices need gated kyutai/pocket-tts access "
+                "(set HF_TOKEN or accept the repo terms); cloned profile voices "
+                "work without it. "
+                f"Underlying error: {exc}")
 
     def synthesize_iter(self, text: str, *, voice: str | None = None,
                         speed: float = 1.0, token: CancelToken | None = None) -> Iterator[np.ndarray]:

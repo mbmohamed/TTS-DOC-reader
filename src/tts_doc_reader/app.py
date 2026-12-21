@@ -29,6 +29,7 @@ from .blocks import Chunk
 from .cleaner import CleanerConfig, load_config
 from .pipeline import DocumentPipeline, ProcessedDoc
 from .player import apply_speed, normalize_loudness, resample_linear
+from .application.voice_resolution import resolve_voice
 from .tts import EngineUnavailable, get_engine, resolve_engine
 from .voices import (VoiceValidationError, create_profile, delete_profile,
                      export_profile, get_profile, import_profile, list_profiles)
@@ -325,15 +326,39 @@ def create_app() -> FastAPI:
                 except EngineUnavailable as exc:
                     await websocket.send_json({"type": "error", "message": str(exc)})
                     break
+            # --- voice resolution (application service, VB-2) ---
+            def _lookup(pid):
+                try:
+                    return get_profile(pid)
+                except Exception:
+                    return None
+            effective = resolve_voice(engine_id=engine_id, requested=voice, profile_lookup=_lookup)
+            events = list(events) + effective.notices
+            pocket_warnings = list(getattr(engine, "load_warnings", []) or []) if engine else []
+            if engine_id == "pocket" and pocket_warnings and not effective.is_clone_sample:
+                events.extend(pocket_warnings)
+                events.append("Pocket predefined voices unavailable — switching to Junco (lite). "
+                              "Cloned voice profiles work with Pocket without gated access.")
+                try:
+                    engine, fb_events = resolve_engine("junco")
+                    events.extend(fb_events)
+                    engine_id = engine.id
+                    session["engines"][engine_id] = engine
+                    effective = resolve_voice(engine_id=engine_id, requested=voice, profile_lookup=_lookup)
+                    events.extend(effective.notices)
+                except EngineUnavailable as exc:
+                    await websocket.send_json({"type": "error", "message": str(exc)})
+                    break
             await websocket.send_json({"type": "meta", "has_intro": bool(session["processed"].intro_text), "engine": engine_id,
                                         "sample_rate": getattr(engine, "sample_rate", 44100) if engine else 44100,
                                         "events": events, "total_chunks": len(chunks),
+                                        "voice_profiles": [p.to_dict() for p in list_profiles()],
                                         "voices": getattr(engine, "voices", []) if engine else ["default"]})
             if engine_id == "system":
                 result = await _play_system(websocket, chunks, current_start, control_q)
             else:
                 result = await _play_audio(websocket, engine, chunks, current_start,
-                                           voice, speed, control_q, session)
+                                           effective.voice_arg, speed, control_q, session)
             if result.get("seek") is not None:
                 current_start = result["seek"]
                 engine_id = result.get("engine", engine_id)
