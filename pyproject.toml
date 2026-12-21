@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tts-doc-reader"
+version = "0.1.0"
+description = "Local, streaming text-to-speech reader for PDF/EPUB/DOCX/HTML/TXT. Audio is synthesised in memory and never written to disk."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "PyMuPDF>=1.24",
+    "python-docx>=1.1",
+    "PyYAML>=6",
+    "numpy>=1.26",
+    "onnxruntime>=1.17",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "python-multipart>=0.0.9",
+    "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+# Junco (flockspeech) is Apache-2.0 for code+weights, MIT for its Vocos vocoder.
+# NOTE: flockspeech depends on `phonemizer` + `espeakng-loader` (GPL-3.0, espeak-ng)
+# as a *separate* installed dependency. It is isolated behind tts.phonemizer and
+# this optional extra so it can be removed/swapped without touching core code.
+junco = ["flockspeech>=0.2"]
+kokoro = ["kokoro-onnx>=0.4"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+tts-doc-reader = "tts_doc_reader.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

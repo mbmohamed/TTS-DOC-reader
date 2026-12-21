@@ -1,0 +1,37 @@
+# Default cleaner pattern configuration.
+# Editable by users. Patterns are regexes matched case-insensitively.
+# `full_line`: the whole (short) block is furniture -> skip the block.
+# `inline_notes` are handled in code; inline URL/email stripping is built in.
+full_line_patterns:
+  - '^copyright\b.*'
+  - 'all rights reserved'
+  - '^printed in\b.*'
+  - '\bISBN\b[: ]'
+  - '\bLCCN\b[: ]'
+  - 'scanned by\b.*'
+  - 'digitized by google'
+  - 'digitised by google'
+  - 'downloaded from\b.*'
+  - 'uploaded by\b.*'
+  - 'licensed to\b.*'
+  - '^confidential\b.*'
+  - 'free ebooks? at\b.*'
+  - 'download .*ebooks? (at|from)\b.*'
+  - 'subscribe to .*newsletter'
+  - '^www\.\S+\s*$'
+  - '^\S+@\S+\.\S+\s*$'
+  - '^doi:\s*\S+\s*$'
+front_matter:
+  skip_title_page: true
+  skip_copyright_page: true
+  skip_table_of_contents: true
+  skip_dedications: false
+  read_title_and_author_at_start: false
+body:
+  skip_footnotes: true
+  read_footnotes_at_paragraph_end: false
+  skip_captions: true
+  announce_figures: false
+  skip_sidebars: true
+  skip_bibliography: true
+  learned_boilerplate_midpage: keep_flagged

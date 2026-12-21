@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+dist/
+*.egg-info/
+models/
+*.onnx
+*.onnx_data
+# User-supplied real documents: never commit audio or private PDFs by default
+fixtures/real/*
+!fixtures/real/.gitkeep
+# Per-document profiles / local state
+.tts-doc-reader/
+*.log
