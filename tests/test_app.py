@@ -18,6 +18,14 @@ def test_health(client):
     assert "junco" in r.json()["engines"]
 
 
+def test_index_is_simple_picker_ui(client):
+    c, _ = client
+    html = c.get("/").text
+    # one-step flow: pick/drop a document and it plays
+    assert 'id="file"' in html and "Drop a PDF" in html and "Open &amp; play" in html
+    assert 'id="playBtn"' in html
+
+
 def test_open_process_pipeline(client):
     c, pdf = client
     r = c.post("/api/open-path", json={"path": str(pdf)})

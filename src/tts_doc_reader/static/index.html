@@ -2,202 +2,244 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TTS-DOC-reader</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;display:grid;grid-template-columns:1fr 380px;height:100vh}
-main{overflow:auto;padding:16px} aside{overflow:auto;border-left:1px solid #ccc;padding:16px;background:#fafafa}
-.chunk{padding:8px;border-bottom:1px solid #eee;cursor:pointer}
-.chunk.active{background:#ffe58a}
-.chunk small{color:#777}
-button{margin:2px;padding:6px 10px} input,select{padding:6px;margin:2px}
-details{margin:8px 0} .skip-item{font-size:13px;border-bottom:1px dotted #bbb;padding:4px 0}
+body{font-family:system-ui,sans-serif;margin:0 auto;max-width:860px;padding:20px;background:#f7f7f7;color:#111}
+h1{margin:4px 0 2px} .sub{color:#666;margin-bottom:16px}
+.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:16px;margin:12px 0}
+#drop{border:2px dashed #999;border-radius:10px;padding:28px;text-align:center;cursor:pointer;background:#fff}
+#drop.drag{background:#eef6ff;border-color:#36c}
+button{padding:9px 16px;border-radius:8px;border:1px solid #bbb;background:#fff;cursor:pointer;font-size:15px}
+button.primary{background:#111;color:#fff;border-color:#111}
+input[type=text]{padding:9px;border-radius:8px;border:1px solid #bbb;width:min(430px,90%)}
+select{padding:8px;border-radius:8px}
+#now{font-size:22px;line-height:1.5;min-height:66px}
+.chunk{padding:7px 10px;border-bottom:1px solid #eee;cursor:pointer;background:#fff}
+.chunk.active{background:#ffe58a;font-weight:600}
+.chunk small{color:#888}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+#status{color:#444;min-height:20px}
+.skip-item{font-size:13px;border-bottom:1px dotted #bbb;padding:4px 0}
 </style></head><body>
-<main>
-  <h1>TTS-DOC-reader</h1>
-  <div>
-    <input id="path" size="55" placeholder="Absolute path to PDF/EPUB/DOCX/HTML/TXT on this machine">
-    <button id="openPath">Open path</button>
-    <input id="file" type="file">
+
+<h1>🔊 TTS-DOC-reader</h1>
+<div class="sub">Pick a document — it will be cleaned and read aloud. Audio is never saved.</div>
+
+<div class="card">
+  <div id="drop">📄 <b>Drop a PDF / EPUB / DOCX / HTML / TXT here</b><br>or click to choose a file
+    <input id="file" type="file" accept=".pdf,.epub,.docx,.html,.htm,.txt" hidden>
   </div>
-  <div>
-    <label><input type="checkbox" id="readTitle"> Read title &amp; author at start</label>
-    <label><input type="checkbox" id="skipFootnotes" checked> Skip footnotes</label>
-    <label><input type="checkbox" id="skipBib" checked> Skip bibliography</label>
-    <label><input type="checkbox" id="debug"> Debug scores</label>
-    <button id="process">Clean &amp; prepare</button>
+  <div style="margin-top:12px">
+    <input id="path" type="text" size="52" placeholder="…or paste a file path on this computer, e.g. /mnt/data2/my-book.pdf">
+    <button id="openPath">Open &amp; play</button>
   </div>
-  <div>
-    <select id="engine">
-      <option value="junco">Junco (lite)</option>
-      <option value="pocket">Pocket TTS ONNX INT8 (quality)</option>
-      <option value="kokoro">Kokoro-82M (optional)</option>
-      <option value="system">System/browser TTS</option>
-    </select>
-    <select id="voice"><option value="">default voice</option></select>
-    <label>Speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1"></label>
-    <span id="speedVal">1.0×</span>
+  <p id="status">Choose a document to start.</p>
+</div>
+
+<div class="card">
+  <div id="now">Nothing playing yet.</div>
+  <div class="controls">
+    <button id="playBtn" class="primary">▶ Play</button>
+    <button id="pauseBtn">⏸ Pause</button>
+    <button id="stopBtn">⏹ Stop</button>
+    <button id="skipBtn">⏭ Skip sentence</button>
+    <label>Speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1"> <span id="speedVal">1.0×</span></label>
   </div>
-  <div>
-    <button id="play">▶ Play</button><button id="pause">⏸ Pause</button><button id="resume">Resume</button>
-    <button id="stop">⏹ Stop</button>
-    <button id="skipSent">Skip sentence</button><button id="skipPara">Skip paragraph</button><button id="skipPage">Skip page</button>
+  <div class="controls">
+    <label>Voice engine
+      <select id="engine">
+        <option value="junco">Junco (fast, default)</option>
+        <option value="pocket">Pocket (quality)</option>
+        <option value="system">Browser/system voice</option>
+      </select>
+    </label>
+    <label>Voice <select id="voice"><option value="">default</option></select></label>
+    <span id="progress"></span>
   </div>
-  <p id="status">Open a document, then “Clean &amp; prepare”. Audio is synthesised in memory and never saved to disk.</p>
+</div>
+
+<div class="card" style="padding:4px 16px">
   <div id="chunks"></div>
-</main>
-<aside>
-  <h2>Preview what will be skipped</h2>
+</div>
+
+<details class="card">
+  <summary>What will be skipped? (headers, footers, page numbers…)</summary>
+  <p><label><input type="checkbox" id="readTitle"> Also read title &amp; author first</label>
+     <label><input type="checkbox" id="debug"> Show debug scores</label></p>
   <div id="skipped">Nothing processed yet.</div>
-  <h3>Flagged (kept, low confidence)</h3>
   <div id="flagged"></div>
-</aside>
+</details>
+
 <script>
 let sessionId=null, chunks=[], current=-1, ws=null, audioCtx=null, introOffset=0;
-let playing=false, decodedNext=null, audioQueue=[], sources=[];
+let playing=false, paused=false, queue=[], pumping=false, metaQueue=[], decodeChain=Promise.resolve(), sources=[];
 const $=id=>document.getElementById(id);
 const status=t=>{$('status').textContent=t;};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('speed').oninput=e=>{$('speedVal').textContent=Number(e.target.value).toFixed(2)+'×';};
 
+// ---------- open a document (file, drop, or path) then clean + play ----------
+async function openFile(file){
+  status('Opening '+file.name+' …');
+  const fd=new FormData(); fd.append('file',file);
+  const r=await fetch('/api/upload',{method:'POST',body:fd}); const d=await r.json();
+  if(d.error) return status(d.error);
+  sessionId=d.session_id;
+  await process(true);
+}
 async function openPath(){
-  const path=$('path').value.trim(); if(!path) return status('Enter a path first.');
+  const path=$('path').value.trim(); if(!path) return status('Paste a file path first.');
+  status('Opening '+path+' …');
   const r=await fetch('/api/open-path',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
   const d=await r.json(); if(d.error) return status(d.error);
-  sessionId=d.session_id; status('Opened: '+(d.info.title||d.info.source_path)+' ('+d.info.page_count+' pages). Now Clean & prepare.');
+  sessionId=d.session_id;
+  await process(true);
 }
+$('file').onchange=e=>{ if(e.target.files[0]) openFile(e.target.files[0]); };
 $('openPath').onclick=openPath;
-$('file').onchange=async e=>{
-  const f=e.target.files[0]; if(!f) return;
-  const fd=new FormData(); fd.append('file',f);
-  const r=await fetch('/api/upload',{method:'POST',body:fd}); const d=await r.json();
-  sessionId=d.session_id; status('Uploaded: '+(d.info.title||d.info.source_path));
-};
-async function process(){
-  if(!sessionId) return status('Open a document first.');
-  status('Cleaning…'); $('skipped').textContent='…';
+$('path').addEventListener('keydown',e=>{ if(e.key==='Enter') openPath(); });
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+drop.addEventListener('drop',e=>{ const f=e.dataTransfer.files[0]; if(f) openFile(f); });
+
+async function process(autoplay){
+  if(!sessionId) return;
+  status('Cleaning the document (removing headers, footers, page numbers) …');
   const r=await fetch('/api/process',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    session_id:sessionId, read_title_and_author:$('readTitle').checked,
-    config:{skip_footnotes:$('skipFootnotes').checked, skip_bibliography:$('skipBib').checked}} )});
+    session_id:sessionId, read_title_and_author:$('readTitle').checked, config:{}})});
   const d=await r.json(); if(d.error) return status(d.error);
   chunks=d.chunks; introOffset=d.intro_text?1:0;
   renderChunks(); renderSkipped(d);
-  status('Ready: '+chunks.length+' chunks, '+d.skipped_count+' blocks skipped. Click a chunk to start there.');
+  status('Ready: '+(d.info.title||d.info.source_path)+' — '+chunks.length+' pieces to read.');
+  if(autoplay) connect(0);
 }
-$('process').onclick=process;
-
 function renderChunks(){
   $('chunks').innerHTML=chunks.map((c,i)=>
-    `<div class="chunk" data-i="${i}"><small>chunk ${i} · page ${c.page_start} · ${c.boundary}</small><br>${escapeHtml(c.text)}</div>`).join('');
-  document.querySelectorAll('.chunk').forEach(el=>el.onclick=()=>{ startAt(Number(el.dataset.i)); });
+    `<div class="chunk" data-i="${i}"><small>page ${c.page_start}</small> ${esc(c.text)}</div>`).join('');
+  document.querySelectorAll('.chunk').forEach(el=>el.onclick=()=>startAt(Number(el.dataset.i)));
 }
-function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function highlight(apiIndex){
   current=apiIndex;
   document.querySelectorAll('.chunk').forEach(el=>el.classList.toggle('active',Number(el.dataset.i)===apiIndex));
-  const el=document.querySelector(`.chunk[data-i="${apiIndex}"]`);
+  const el=document.querySelector('.chunk[data-i="'+apiIndex+'"]');
   if(el) el.scrollIntoView({block:'center'});
+  if(chunks[apiIndex]) $('now').textContent=chunks[apiIndex].text;
+  $('progress').textContent=chunks.length?('piece '+(apiIndex+1)+' / '+chunks.length):'';
 }
 function renderSkipped(d){
   const debug=$('debug').checked;
   $('skipped').innerHTML=Object.entries(d.skipped_by_reason).map(([reason,items])=>
-    `<details open><summary>${reason} (${items.length})</summary>`+
-    items.map(it=>`<div class="skip-item">p.${it.page}: ${escapeHtml(it.text)}`+
-      (debug?` <code>score=${it.score} ${escapeHtml(JSON.stringify(it.features))}</code>`:'')+
-      ` <button data-restore="${escapeHtml(it.fingerprint)}">Restore this</button>`+
-      ` <button data-always="${escapeHtml(it.text)}">Always skip</button></div>`).join('')+`</details>`).join('')
-    || 'Nothing skipped.';
-  $('flagged').innerHTML=(d.flagged||[]).map(it=>`<div class="skip-item">p.${it.page}: ${escapeHtml(it.text)}</div>`).join('')||'None.';
+    `<details open><summary>${esc(reason)} (${items.length})</summary>`+
+    items.map(it=>`<div class="skip-item">page ${it.page}: ${esc(it.text)}`+
+      (debug?` <code>score=${it.score} ${esc(JSON.stringify(it.features))}</code>`:'')+
+      ` <button data-restore="${esc(it.fingerprint)}">Restore</button>`+
+      ` <button data-always="${esc(it.text)}">Always skip</button></div>`).join('')+'</details>').join('')||'Nothing skipped.';
+  $('flagged').innerHTML=(d.flagged||[]).map(it=>`<div class="skip-item">kept (check): page ${it.page}: ${esc(it.text)}</div>`).join('');
   document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
     await fetch('/api/profile/restore',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionId,fingerprint:b.dataset.restore})});
-    status('Restored pattern saved for this document — re-running Clean & prepare.'); process();});
+      body:JSON.stringify({session_id:sessionId,fingerprint:b.dataset.restore})}); process(false);});
   document.querySelectorAll('[data-always]').forEach(b=>b.onclick=async()=>{
     const pat=b.dataset.always.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     await fetch('/api/profile/always-skip',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionId,pattern:pat})});
-    status('Always-skip saved for this document — re-running Clean & prepare.'); process();});
+      body:JSON.stringify({session_id:sessionId,pattern:pat})}); process(false);});
 }
-$('debug').onchange=()=>{ if(sessionId) process(); };
+$('debug').onchange=()=>{ if(sessionId) process(false); };
+$('readTitle').onchange=()=>{ if(sessionId) process(false); };
 
+// ---------- playback ----------
 function ensureCtx(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
 function stopAudio(){
-  sources.forEach(s=>{try{s.stop()}catch(e){}}); sources=[]; audioQueue=[];
+  sources.forEach(s=>{try{s.stop()}catch(e){}}); sources=[]; queue=[]; metaQueue=[];
   if(window.speechSynthesis) speechSynthesis.cancel();
 }
+function stopAll(msg){
+  playing=false; paused=false; stopAudio();
+  if(ws){ try{ws.send(JSON.stringify({action:'stop'}));}catch(e){} try{ws.close();}catch(e){} ws=null; }
+  $('playBtn').textContent='▶ Play';
+  if(msg) status(msg);
+}
+function startAt(i){ stopAll(); if(sessionId) connect(i); }
 function seekTo(apiIndex){
-  const pos=apiIndex+introOffset;
-  if(ws && ws.readyState===1) ws.send(JSON.stringify({action:'seek',index:pos}));
-  stopAudio(); highlight(apiIndex); status('Seek to chunk '+apiIndex);
+  if(apiIndex<0||apiIndex>=chunks.length) return;
+  stopAudio(); highlight(apiIndex);
+  if(ws&&ws.readyState===1) ws.send(JSON.stringify({action:'seek',index:apiIndex+introOffset}));
+  else connect(apiIndex);
+  status('Jumped to piece '+(apiIndex+1));
 }
-function startAt(i){ stopPlayback(false); connect(i); }
-function stopPlayback(notify=true){
-  playing=false; stopAudio();
-  if(ws){ try{ws.send(JSON.stringify({action:'stop'}));}catch(e){} ws.close(); ws=null; }
-  if(notify) status('Stopped.');
-}
-$('stop').onclick=()=>stopPlayback(true);
-$('pause').onclick=()=>{ if(audioCtx) audioCtx.suspend(); if(window.speechSynthesis) speechSynthesis.pause(); };
-$('resume').onclick=()=>{ if(audioCtx) audioCtx.resume(); if(window.speechSynthesis) speechSynthesis.resume(); };
-$('skipSent').onclick=()=>seekTo(Math.min(chunks.length-1,current+1));
-$('skipPara').onclick=()=>{ let n=current+1; while(n<chunks.length && chunks[n].boundary!=='paragraph' && chunks[n].boundary!=='heading') n++; seekTo(Math.min(n,chunks.length-1)); };
-$('skipPage').onclick=()=>{ const pg=current>=0?chunks[current].page_start:0; let n=current+1; while(n<chunks.length && chunks[n].page_start<=pg) n++; seekTo(Math.min(n,chunks.length-1)); };
+$('playBtn').onclick=()=>{
+  if(!sessionId) return status('Choose a document first.');
+  if(playing){ stopAll('Paused — press Play to start again.'); return; }
+  connect(current>=0?current:0);
+};
+$('pauseBtn').onclick=()=>{ paused=true; if(audioCtx) audioCtx.suspend(); if(window.speechSynthesis) speechSynthesis.pause(); };
+$('stopBtn').onclick=()=>stopAll('Stopped.');
+$('skipBtn').onclick=()=>seekTo(current+1);
+$('engine').onchange=()=>{ if(playing) startAt(Math.max(0,current)); };
 
-async function playBuffer(buf, apiIndex, boundary){
-  const ctx=ensureCtx(); await ctx.resume();
+function playBuffer(buf, apiIndex){
+  const ctx=ensureCtx();
   return new Promise(res=>{
     const src=ctx.createBufferSource(); src.buffer=buf; src.connect(ctx.destination);
     src.onended=()=>{ sources=sources.filter(s=>s!==src); res(); };
     sources.push(src); highlight(apiIndex); src.start();
   });
 }
-function speakText(text, apiIndex){
-  return new Promise(res=>{
-    const u=new SpeechSynthesisUtterance(text);
-    const v=$('voice').value; const voices=speechSynthesis.getVoices();
-    const match=voices.find(x=>x.name===v); if(match) u.voice=match;
-    u.rate=Number($('speed').value);
-    u.onstart=()=>highlight(apiIndex); u.onend=res; u.onerror=res;
-    speechSynthesis.speak(u);
-  });
+async function pump(){
+  if(pumping) return; pumping=true;
+  while(queue.length && playing){
+    const item=queue.shift();
+    await playBuffer(item.buf, item.api);
+  }
+  pumping=false;
 }
-
+function speakText(text, apiIndex){
+  const u=new SpeechSynthesisUtterance(text);
+  const voices=speechSynthesis.getVoices();
+  const match=voices.find(x=>x.name===$('voice').value); if(match) u.voice=match;
+  u.rate=Number($('speed').value);
+  u.onstart=()=>highlight(apiIndex);
+  speechSynthesis.speak(u);
+}
 function connect(startApi){
-  if(!sessionId) return status('Open and prepare a document first.');
   stopAudio();
   const engine=$('engine').value, voice=$('voice').value, speed=$('speed').value;
-  const url=`ws://${location.host}/ws/play/${sessionId}?engine=${engine}&voice=${encodeURIComponent(voice)}&speed=${speed}&start=${startApi+introOffset}`;
-  ws=new WebSocket(url); ws.binaryType='arraybuffer'; playing=true;
-  let bufChain=Promise.resolve(), first=true;
-  ws.onmessage=async ev=>{
+  const url='ws://'+location.host+'/ws/play/'+sessionId+'?engine='+engine+
+            '&voice='+encodeURIComponent(voice)+'&speed='+speed+'&start='+(startApi+introOffset);
+  ws=new WebSocket(url); ws.binaryType='arraybuffer'; playing=true; paused=false;
+  $('playBtn').textContent='⏸ Pause';
+  status('Playing…');
+  ws.onmessage=ev=>{
     if(ev.data instanceof ArrayBuffer){
-      const ctx=ensureCtx();
-      const buf=await ctx.decodeAudioData(ev.data.slice(0));
-      audioQueue.push(buf);
-      if(first){ first=false; }
-      // sequential playback of queued buffers
-      if(!connect._pumping){
-        connect._pumping=true;
-        (async()=>{ while(audioQueue.length && playing){ const b=audioQueue.shift(); const meta=connect._meta.shift()||{}; await playBuffer(b, meta.api??current, meta.boundary); } connect._pumping=false; })();
-      }
+      const data=ev.data;
+      decodeChain=decodeChain.then(async()=>{
+        if(!playing) return;
+        try{
+          const buf=await ensureCtx().decodeAudioData(data.slice(0));
+          const meta=metaQueue.shift()||{};
+          queue.push({buf, api:(meta.index??startApi)-introOffset});
+          pump();
+        }catch(e){}
+      });
       return;
     }
     let m; try{m=JSON.parse(ev.data);}catch(e){return;}
     const api=(m.index??0)-introOffset;
     if(m.type==='meta'){
-      status('Engine: '+m.engine+(m.events&&m.events.length?' — '+m.events.join('; '):''));
+      status('Playing with '+(m.engine||engine)+'…');
       if(Array.isArray(m.voices)&&m.voices.length>1){
         const cur=$('voice').value;
-        $('voice').innerHTML=m.voices.map(v=>`<option>${escapeHtml(v)}</option>`).join('');
+        $('voice').innerHTML=m.voices.map(v=>'<option>'+esc(v)+'</option>').join('');
         if(cur) $('voice').value=cur;
       }
-      connect._meta=connect._meta||[];
-    } else if(m.type==='chunk'){ (connect._meta=connect._meta||[]).push({api,boundary:m.boundary}); }
+    } else if(m.type==='chunk'){ metaQueue.push(m); }
     else if(m.type==='text_chunk'){ speakText(m.text,api); }
     else if(m.type==='notice'){ status(m.message); }
-    else if(m.type==='done'){ status('Finished. '+JSON.stringify(m.stats||{})); playing=false; }
-    else if(m.type==='error'){ status('Error: '+m.message); playing=false; }
+    else if(m.type==='done'){ playing=false; $('playBtn').textContent='▶ Play'; status('Finished.'); }
+    else if(m.type==='error'){ playing=false; status('Error: '+m.message); }
   };
-  ws.onclose=()=>{ playing=false; };
-  ws.onerror=()=>status('WebSocket error.');
+  ws.onclose=()=>{ playing=false; $('playBtn').textContent='▶ Play'; };
+  ws.onerror=()=>status('Connection error — is the server running?');
 }
-$('play').onclick=()=>connect(current>=0?current:0);
 if(window.speechSynthesis) speechSynthesis.getVoices();
 </script>
 </body></html>
