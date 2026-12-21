@@ -121,7 +121,9 @@ def create_app() -> FastAPI:
         pocket = (Path.home() / ".cache" / "tts-doc-reader" / "pocket-tts-onnx/onnx/english_2026-04").exists()
         return {"ok": True, "engines": {
             "junco": {"label": "Junco (lite)", "available": _can_import("flockspeech")},
-            "pocket": {"label": "Pocket TTS ONNX INT8 (quality)", "available": pocket},
+            "pocket": {"label": "Pocket TTS ONNX INT8 (quality)",
+                       "available": pocket,
+                       "note": "predefined voices need gated kyutai/pocket-tts access (HF_TOKEN) or POCKET_VOICE_WAV" if pocket else "bundle not downloaded"},
             "kokoro": {"label": "Kokoro-82M ONNX (optional)", "available": _can_import("kokoro_onnx")},
             "system": {"label": "System/browser TTS", "available": True},
         }, "espeak_ng": shutil.which("espeak-ng") is not None}
