@@ -92,16 +92,24 @@ inference in a worker thread. Sample-rate handling lives in the player.
 ### Bake-off (this machine, `scripts/bakeoff.py`)
 
 Passages: plain prose, dialogue, numbers/dates, citation-heavy, heading+body,
-and a 2,000-word chapter, all through the real pipeline. Junco: load 0.39 s,
-peak RSS delta ≈419 MB for the whole bake-off process (interpreter +
-imports + model), RTF 0.05–0.07 across all passages including the long
-chapter, no failures. Pocket (cloned-voice WAV path): load+warmup ≈2.2 s,
-short-sentence RTF ≈0.6, no failures. **Default = Junco** on WER/stability/
-speed grounds pending your gated-access Pocket voices; re-run
-`scripts/bakeoff.py --wer` (needs `faster-whisper`) to reproduce the full
-table including WER. Full machine-readable results land in
-`bakeoff-results.json` when you run it (not committed — timings are
-machine-specific).
+and a 2,000-word chapter (57 chunks), all through the real pipeline. WER =
+word-error rate of a `faster-whisper` tiny.en round-trip (numbers/citation
+WERs are inflated for *both* engines: the tiny ASR re-digits spelled-out
+numbers and mangles proper names — treat those rows as relative only).
+Pocket ran via the local cloned-voice WAV path (predefined voices are gated,
+see above); peak RSS includes the ASR model loaded in the same process.
+
+| Engine | Load | TTFA (1st chunk) | RTF plain / long | WER plain / dialogue | Failures |
+|---|---|---|---|---|---|
+| Junco | 0.46 s | 0.5–1.7 s | 0.075 / 0.062 | 0.137 / 0.091 | none (incl. 2,000-word chapter) |
+| Pocket INT8 | 1.44 s | 2.6–9.1 s | 0.359 / 0.358 | 0.098 / 0.091 | none (incl. 2,000-word chapter) |
+
+**Default = Junco**: Pocket is marginally more intelligible on plain prose
+with a tiny ASR, but costs ~5× RTF, several seconds more to first audio per
+chunk, roughly triple the memory, and a gated voice download — the wrong
+trade for a default reader engine. Pocket stays available as the “quality”
+option. Reproduce with `scripts/bakeoff.py --engines junco,pocket --wer`
+(results are machine-specific and gitignored).
 
 ## Licensing
 
