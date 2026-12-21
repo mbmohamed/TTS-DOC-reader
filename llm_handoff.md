@@ -172,6 +172,10 @@ in VB-4 after upload works.
 - **Acceptance:** upload WAV → listed with metadata; invalid inputs rejected
   clearly; export→import round-trip; synthesized-audio tests still green.
 - **Gate:** store + API unit tests. **Branch:** `feature/voicebox-voice-profiles`
+- **Status: DONE** — `voices.py` store (WAV validation/normalization to
+  24 kHz mono, export/import ZIP) + `/api/voices` CRUD + `engine_capabilities()`;
+  `tests/test_voices.py`. Kokoro preset catalogue data also landed early here
+  (feeds VB-3/VB-4).
 
 ### VB-2 — Pocket cloned-voice wiring
 - **Scope:** resolve `voice=<profile-id>` → sample path for Pocket

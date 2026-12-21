@@ -16,6 +16,32 @@ import numpy as np
 from .base import CancelToken, EngineUnavailable, TtsEngine, as_float32
 
 
+# English preset catalogue (id, display name, gender). Voice *vectors* ship
+# in the kokoro voices file; this is the selectable English subset (VB-3).
+ENGLISH_PRESETS: list[tuple[str, str, str]] = [
+    ("af_alloy", "Alloy", "female"), ("af_aoede", "Aoede", "female"),
+    ("af_bella", "Bella", "female"), ("af_heart", "Heart", "female"),
+    ("af_jessica", "Jessica", "female"), ("af_kore", "Kore", "female"),
+    ("af_nicole", "Nicole", "female"), ("af_nova", "Nova", "female"),
+    ("af_river", "River", "female"), ("af_sarah", "Sarah", "female"),
+    ("af_sky", "Sky", "female"),
+    ("am_adam", "Adam", "male"), ("am_echo", "Echo", "male"),
+    ("am_eric", "Eric", "male"), ("am_fenrir", "Fenrir", "male"),
+    ("am_liam", "Liam", "male"), ("am_michael", "Michael", "male"),
+    ("am_onyx", "Onyx", "male"), ("am_puck", "Puck", "male"),
+    ("am_santa", "Santa", "male"),
+    ("bf_alice", "Alice", "female"), ("bf_emma", "Emma", "female"),
+    ("bf_isabella", "Isabella", "female"), ("bf_lily", "Lily", "female"),
+    ("bm_daniel", "Daniel", "male"), ("bm_fable", "Fable", "male"),
+    ("bm_george", "George", "male"), ("bm_lewis", "Lewis", "male"),
+]
+
+
+def kokoro_presets() -> list[dict]:
+    return [{"id": vid, "label": label, "gender": gender, "language": "en"}
+            for vid, label, gender in ENGLISH_PRESETS]
+
+
 def _find(name: str, env: str) -> Path | None:
     if os.environ.get(env):
         return Path(os.environ[env])

@@ -21,7 +21,7 @@ from pathlib import Path
 import logging
 
 import numpy as np
-from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -30,6 +30,8 @@ from .cleaner import CleanerConfig, load_config
 from .pipeline import DocumentPipeline, ProcessedDoc
 from .player import apply_speed, normalize_loudness, resample_linear
 from .tts import EngineUnavailable, get_engine, resolve_engine
+from .voices import (VoiceValidationError, create_profile, delete_profile,
+                     export_profile, get_profile, import_profile, list_profiles)
 
 log = logging.getLogger("tts_doc_reader.play")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -61,6 +63,36 @@ def load_profile(session: dict) -> dict:
 def save_profile(session: dict, profile: dict):
     (profiles_dir() / f"{_doc_key(session)}.json").write_text(
         json.dumps(profile, indent=2), encoding="utf-8")
+
+
+def _pocket_predefined_voices() -> list[str]:
+    try:
+        from .tts.pocket import default_models_dir
+        bundle = default_models_dir() / "onnx" / "english_2026-04" / "bundle.json"
+        if bundle.exists():
+            data = json.loads(bundle.read_text(encoding="utf-8"))
+            v = data.get("predefined_voices") or []
+            return [str(x) for x in v]
+    except Exception:
+        pass
+    return []
+
+
+def engine_capabilities() -> dict:
+    """What each engine can do with voices — drives the UI picker (VB-4)."""
+    from .tts.kokoro import kokoro_presets
+    pocket_pre = _pocket_predefined_voices()
+    return {
+        "junco": {"label": "Junco (fast, default)", "clone": False,
+                  "presets": ["junco"], "note": "One fixed voice."},
+        "pocket": {"label": "Pocket (quality)", "clone": True,
+                   "presets": pocket_pre,
+                   "note": ("Predefined voices need gated HF access (HF_TOKEN)."
+                            if pocket_pre else "Bundle not downloaded — use a voice profile (clone) or download the bundle.")},
+        "kokoro": {"label": "Kokoro (presets)", "clone": False,
+                   "presets": [p["id"] for p in kokoro_presets()]},
+        "system": {"label": "Browser/system voice", "clone": False, "presets": ["default"]},
+    }
 
 
 def wav_bytes(pcm: np.ndarray, sr: int) -> bytes:
@@ -190,6 +222,57 @@ def create_app() -> FastAPI:
             prof["always_skip_patterns"].append(pat)
         save_profile(s, prof)
         return {"ok": True, "profile": prof}
+
+    # ---- voice profiles (VB-1) ----
+    @app.get("/api/voices")
+    def voices_list():
+        return {"profiles": [p.to_dict() for p in list_profiles()],
+                "engines": engine_capabilities()}
+
+    @app.post("/api/voices")
+    async def voices_create(file: UploadFile = File(...), name: str = Form(...),
+                            description: str = Form("")):
+        data = await file.read()
+        try:
+            profile = create_profile(name, description, data, source="upload")
+        except VoiceValidationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return {"profile": profile.to_dict()}
+
+    @app.post("/api/voices/import")
+    async def voices_import(file: UploadFile = File(...)):
+        data = await file.read()
+        try:
+            profile = import_profile(data)
+        except VoiceValidationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return {"profile": profile.to_dict()}
+
+    @app.get("/api/voices/{profile_id}")
+    def voices_get(profile_id: str):
+        try:
+            return {"profile": get_profile(profile_id).to_dict()}
+        except VoiceValidationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+
+    @app.delete("/api/voices/{profile_id}")
+    def voices_delete(profile_id: str):
+        try:
+            delete_profile(profile_id)
+        except VoiceValidationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        return {"ok": True}
+
+    @app.get("/api/voices/{profile_id}/export")
+    def voices_export(profile_id: str):
+        try:
+            data = export_profile(profile_id)
+            name = get_profile(profile_id).name
+        except VoiceValidationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        fname = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "voice"
+        return Response(content=data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{fname}-voice.zip"'})
 
     @app.websocket("/ws/play/{session_id}")
     async def play_ws(websocket: WebSocket, session_id: str):
