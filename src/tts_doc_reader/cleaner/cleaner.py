@@ -30,10 +30,11 @@ DEFAULT_PATTERNS = [
 ]
 ROMAN = r"[ivxlcdm]+"
 PAGE_NUMBER_RE = re.compile(
-    rf"^\s*(-?\s*\d+\s*-?|\d+\s*(of|/)\s*\d+|page\s+\d+(\s+of\s+\d+)?|{ROMAN}|\d+\s*[|]\s*.{{1,60}}|.\{{1,60}}\s*[|]\s*\d+)\s*$",
+    rf"^\s*(-?\s*\d+\s*-?|\d+\s*(of|/)\s*\d+|page\s+\d+(\s+of\s+\d+)?|{ROMAN}|\d+\s*[|]\s*.{{1,60}}|.{{1,60}}\s*[|]\s*\d+)\s*$",
     re.I,
 )
 DOT_LEADER_RE = re.compile(r"\.{3,}\s*\d{0,4}\s*$")
+TOC_LINE_RE = re.compile(rf"^.+\s+(\d{{1,4}}|{ROMAN})\s*$", re.I)
 HEADING_PATTERNS = {
     "toc": re.compile(r"^(table of contents|contents|list of figures|list of tables)\s*$", re.I),
     "bibliography": re.compile(r"^(bibliography|references|works cited|literature cited)\s*$", re.I),
@@ -207,6 +208,13 @@ class Cleaner:
         # min pages, clamped so tiny documents can still qualify per parity
         return max(min(self.config.furniture_min_pages, denom),
                    int(round(self.config.furniture_ratio * denom)))
+
+    @staticmethod
+    def _is_toc_line(text: str) -> bool:
+        line = text.strip()
+        if not line or len(line) > 120:
+            return False
+        return bool(TOC_LINE_RE.match(line))
 
     # ---- per-block classification ----
     def classify(self, b: Block, state: dict) -> tuple[bool, str | None, float, dict]:

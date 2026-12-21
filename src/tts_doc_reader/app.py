@@ -91,7 +91,7 @@ def engine_capabilities() -> dict:
                    "note": ("Predefined voices need gated HF access (HF_TOKEN)."
                             if pocket_pre else "Bundle not downloaded — use a voice profile (clone) or download the bundle.")},
         "kokoro": {"label": "Kokoro (presets)", "clone": False,
-                   "presets": [p["id"] for p in kokoro_presets()]},
+                   "presets": kokoro_presets()},
         "system": {"label": "Browser/system voice", "clone": False, "presets": ["default"]},
     }
 
