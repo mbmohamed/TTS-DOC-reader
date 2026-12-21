@@ -18,6 +18,8 @@ import uuid
 import wave
 from pathlib import Path
 
+import logging
+
 import numpy as np
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -29,6 +31,7 @@ from .pipeline import DocumentPipeline, ProcessedDoc
 from .player import apply_speed, normalize_loudness, resample_linear
 from .tts import EngineUnavailable, get_engine, resolve_engine
 
+log = logging.getLogger("tts_doc_reader.play")
 STATIC_DIR = Path(__file__).parent / "static"
 SESSIONS: dict[str, dict] = {}
 
@@ -334,6 +337,21 @@ async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q,
         fut.cancel()
         return False
 
+    def _put_force(item, seconds: float = 2.0) -> bool:
+        """Put even when cancelled (end-of-stream sentinel) — bounded wait."""
+        fut = asyncio.run_coroutine_threadsafe(aq.put(item), loop)
+        deadline = time.perf_counter() + seconds
+        while time.perf_counter() < deadline:
+            try:
+                fut.result(timeout=0.25)
+                return True
+            except TimeoutError:
+                continue
+            except Exception:
+                return False
+        fut.cancel()
+        return False
+
     def producer(from_index: int):
         for c in chunks[from_index:]:
             if token.cancelled:
@@ -362,12 +380,12 @@ async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q,
                     "page": c.page_start, "boundary": c.boundary, "wav": wav_bytes(pcm, 44100)}
             if not _put_poll(item):
                 break
-        if not token.cancelled:
-            _put_poll(None)
+        _put_force(None)  # always sentinel: consumer must never wait forever
 
     th = threading.Thread(target=producer, args=(start,), daemon=True)
     th.start()
     seek_target = None
+    outcome: dict | None = None  # explicit result for stop / RTF-switch exits
     try:
         while True:
             # poll control messages between chunks (pause is client-side via
@@ -375,39 +393,58 @@ async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q,
             while not control_q.empty():
                 msg = control_q.get_nowait()
                 if msg.get("action") == "stop":
+                    outcome = {}
                     token.cancel()
-                    return {}
+                    break
                 if msg.get("action") == "seek":
                     seek_target = int(msg.get("index", start))
+                    log.info("[play] seek received -> %s", seek_target)
                     token.cancel()
+            if outcome is not None:
+                break
             try:
                 item = await asyncio.wait_for(aq.get(), timeout=0.2)
             except asyncio.TimeoutError:
+                if token.cancelled:  # producer may have exited without items
+                    break
                 continue
             if item is None:
                 break
             if token.cancelled:
                 break
             stats["played"] += 1
-            if item.get("type") == "error":
-                await websocket.send_json(item)
+            try:
+                if item.get("type") == "error":
+                    await websocket.send_json(item)
+                    break
+                await websocket.send_json({"type": "chunk", "index": item["index"], "text": item["text"],
+                                           "page": item["page"], "boundary": item["boundary"]})
+                await websocket.send_bytes(item["wav"])
+            except Exception:
+                outcome = {}  # client disconnected (e.g. seek via reconnect)
                 break
-            await websocket.send_json({"type": "chunk", "index": item["index"], "text": item["text"],
-                                       "page": item["page"], "boundary": item["boundary"]})
-            await websocket.send_bytes(item["wav"])
             if rtf_flags and engine.id != "junco":
                 idx, rtf = rtf_flags[0]
-                await websocket.send_json({
-                    "type": "notice",
-                    "message": f"Slow engine (RTF {rtf:.2f} > 1.0): switching to lite Junco engine."})
+                try:
+                    await websocket.send_json({
+                        "type": "notice",
+                        "message": f"Slow engine (RTF {rtf:.2f} > 1.0): switching to lite Junco engine."})
+                except Exception:
+                    pass
+                outcome = {"seek": idx if idx >= 0 else start, "engine": "junco"}
                 token.cancel()
-                return {"seek": idx if idx >= 0 else start, "engine": "junco"}
+                break
     finally:
         token.cancel()
-        th.join(timeout=10)
+    await asyncio.to_thread(th.join, 10)  # never block the event loop on join
+    if outcome is not None:
+        return outcome
     if seek_target is not None:
         return {"seek": seek_target, "engine": engine.id}
     rtf = stats["synth"] / stats["audio"] if stats["audio"] else 0.0
-    await websocket.send_json({"type": "done", "stats": {
-        "chunks_played": stats["played"], "rtf": round(rtf, 3)}})
+    try:
+        await websocket.send_json({"type": "done", "stats": {
+            "chunks_played": stats["played"], "rtf": round(rtf, 3)}})
+    except Exception:
+        pass
     return {}

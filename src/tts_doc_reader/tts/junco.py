@@ -9,6 +9,7 @@ isolated in tts.phonemizer.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 import numpy as np
@@ -24,6 +25,7 @@ class JuncoEngine(TtsEngine):
 
     def load(self, opts: dict | None = None) -> None:
         super().load(opts)
+        self._lock = threading.Lock()  # engine instance is shared across connections
         try:
             from flockspeech import Junco
         except ImportError as exc:
@@ -43,7 +45,12 @@ class JuncoEngine(TtsEngine):
 
     def synthesize_iter(self, text: str, *, voice: str | None = None,
                         speed: float = 1.0, token: CancelToken | None = None) -> Iterator[np.ndarray]:
-        if not hasattr(self, "_tts"):
+        with self._lock:
+            yield from self._synthesize_locked(text, speed=speed, token=token)
+
+    def _synthesize_locked(self, text: str, *, speed: float = 1.0,
+                           token: CancelToken | None = None) -> Iterator[np.ndarray]:
+        if not hasattr(self, "_tts") or self._tts is None:
             raise EngineUnavailable("JuncoEngine.load() not called")
         if token:
             token.check()

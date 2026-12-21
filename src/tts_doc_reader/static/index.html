@@ -1,83 +1,112 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TTS-DOC-reader</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><text y=%2213%22 font-size=%2213%22>🔊</text></svg>">
 <style>
-body{font-family:system-ui,sans-serif;margin:0 auto;max-width:860px;padding:20px;background:#f7f7f7;color:#111}
-h1{margin:4px 0 2px} .sub{color:#666;margin-bottom:16px}
-.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:16px;margin:12px 0}
-#drop{border:2px dashed #999;border-radius:10px;padding:28px;text-align:center;cursor:pointer;background:#fff}
-#drop.drag{background:#eef6ff;border-color:#36c}
-button{padding:9px 16px;border-radius:8px;border:1px solid #bbb;background:#fff;cursor:pointer;font-size:15px}
-button.primary{background:#111;color:#fff;border-color:#111}
-input[type=text]{padding:9px;border-radius:8px;border:1px solid #bbb;width:min(430px,90%)}
-select{padding:8px;border-radius:8px}
-#now{font-size:22px;line-height:1.5;min-height:66px}
-.chunk{padding:7px 10px;border-bottom:1px solid #eee;cursor:pointer;background:#fff}
-.chunk.active{background:#ffe58a;font-weight:600}
-.chunk small{color:#888}
-.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-#status{color:#444;min-height:20px}
-.skip-item{font-size:13px;border-bottom:1px dotted #bbb;padding:4px 0}
+:root{--bg:#f4f5f7;--card:#fff;--line:#dcdfe3;--txt:#16181d;--dim:#6b7280;--accent:#111827;--hl:#fde68a}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:var(--bg);color:var(--txt)}
+.wrap{max-width:900px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+h1{font-size:22px;margin:0} .pill{background:#fff;border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;color:var(--dim);max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.card h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 12px}
+#drop{border:2px dashed #aeb4bc;border-radius:10px;padding:26px;text-align:center;cursor:pointer}
+#drop.drag{background:#eef2ff;border-color:#4f46e5}
+#drop b{font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+input[type=text]{flex:1;min-width:260px;padding:10px;border:1px solid var(--line);border-radius:8px}
+button{padding:9px 15px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:14px}
+button:hover:not(:disabled){background:#f3f4f6}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);min-width:118px}
+select{padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+#now{font-size:21px;line-height:1.55;min-height:64px}
+.bar{height:8px;background:#e5e7eb;border-radius:99px;overflow:hidden;margin:12px 0 4px}
+#barFill{height:100%;width:0%;background:#111827;transition:width .3s}
+.transport{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.transport .sp{flex:1}
+label{font-size:13px;color:var(--dim)}
+#chunks{max-height:46vh;overflow:auto}
+.chunk{padding:8px 10px;border-bottom:1px solid #eef0f2;cursor:pointer;border-radius:6px}
+.chunk:hover{background:#f8fafc}
+.chunk.active{background:var(--hl);font-weight:600}
+.chunk small{color:var(--dim);margin-right:8px}
+details.card summary{cursor:pointer;font-weight:600}
+.skip-item{font-size:13px;border-bottom:1px dotted #c9ced6;padding:5px 0}
+.skip-item button{padding:3px 9px;font-size:12px;margin-left:6px}
 </style></head><body>
+<div class="wrap">
+  <header>
+    <h1>🔊 TTS-DOC-reader</h1>
+    <span class="pill" id="status">Choose a document to start listening</span>
+  </header>
 
-<h1>🔊 TTS-DOC-reader</h1>
-<div class="sub">Pick a document — it will be cleaned and read aloud. Audio is never saved.</div>
+  <section class="card">
+    <h2>1 · Document</h2>
+    <div id="drop"><b>Drop a PDF / EPUB / DOCX / HTML / TXT here</b><br><span style="color:var(--dim)">or click to choose a file</span>
+      <input id="file" type="file" accept=".pdf,.epub,.docx,.html,.htm,.txt" hidden>
+    </div>
+    <div class="row">
+      <input id="path" type="text" placeholder="…or paste a file path on this computer — e.g. /mnt/data2/my-book.pdf">
+      <button id="openPath">Open &amp; play</button>
+    </div>
+  </section>
 
-<div class="card">
-  <div id="drop">📄 <b>Drop a PDF / EPUB / DOCX / HTML / TXT here</b><br>or click to choose a file
-    <input id="file" type="file" accept=".pdf,.epub,.docx,.html,.htm,.txt" hidden>
-  </div>
-  <div style="margin-top:12px">
-    <input id="path" type="text" size="52" placeholder="…or paste a file path on this computer, e.g. /mnt/data2/my-book.pdf">
-    <button id="openPath">Open &amp; play</button>
-  </div>
-  <p id="status">Choose a document to start.</p>
+  <section class="card">
+    <h2>2 · Listen</h2>
+    <div id="now">Nothing playing yet.</div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div class="row transport">
+      <button id="prevBtn" title="Previous sentence">⏮</button>
+      <button id="playBtn" class="primary">▶ Play</button>
+      <button id="stopBtn" title="Stop">⏹</button>
+      <button id="nextBtn" title="Next sentence">⏭</button>
+      <span class="sp"></span>
+      <span id="progress" style="color:var(--dim);font-size:13px"></span>
+    </div>
+    <div class="row">
+      <label>Speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1"> <span id="speedVal">1.0×</span></label>
+      <label>Engine
+        <select id="engine">
+          <option value="junco">Junco (fast, default)</option>
+          <option value="pocket">Pocket (quality)</option>
+          <option value="system">Browser/system voice</option>
+        </select>
+      </label>
+      <label>Voice <select id="voice"><option value="">default</option></select></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3 · Document text — click a line to jump there</h2>
+    <div id="chunks"><span style="color:var(--dim)">No document loaded yet.</span></div>
+  </section>
+
+  <details class="card">
+    <summary>What was skipped? (headers, footers, page numbers…)</summary>
+    <p>
+      <label><input type="checkbox" id="readTitle"> Also read title &amp; author first</label>
+      <label style="margin-left:14px"><input type="checkbox" id="debug"> Show debug scores</label>
+    </p>
+    <div id="skipped">Nothing processed yet.</div>
+    <div id="flagged"></div>
+  </details>
 </div>
-
-<div class="card">
-  <div id="now">Nothing playing yet.</div>
-  <div class="controls">
-    <button id="playBtn" class="primary">▶ Play</button>
-    <button id="pauseBtn">⏸ Pause</button>
-    <button id="stopBtn">⏹ Stop</button>
-    <button id="skipBtn">⏭ Skip sentence</button>
-    <label>Speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1"> <span id="speedVal">1.0×</span></label>
-  </div>
-  <div class="controls">
-    <label>Voice engine
-      <select id="engine">
-        <option value="junco">Junco (fast, default)</option>
-        <option value="pocket">Pocket (quality)</option>
-        <option value="system">Browser/system voice</option>
-      </select>
-    </label>
-    <label>Voice <select id="voice"><option value="">default</option></select></label>
-    <span id="progress"></span>
-  </div>
-</div>
-
-<div class="card" style="padding:4px 16px">
-  <div id="chunks"></div>
-</div>
-
-<details class="card">
-  <summary>What will be skipped? (headers, footers, page numbers…)</summary>
-  <p><label><input type="checkbox" id="readTitle"> Also read title &amp; author first</label>
-     <label><input type="checkbox" id="debug"> Show debug scores</label></p>
-  <div id="skipped">Nothing processed yet.</div>
-  <div id="flagged"></div>
-</details>
 
 <script>
-let sessionId=null, chunks=[], current=-1, ws=null, audioCtx=null, introOffset=0;
-let playing=false, paused=false, queue=[], pumping=false, metaQueue=[], decodeChain=Promise.resolve(), sources=[];
+let sessionId=null, chunks=[], current=-1, sounding=-1;
+let socket=null, gen=0, transport='idle'; // idle | playing | paused
+let queue=[], metaQueue=[], decodeChain=Promise.resolve(), pumping=false, sources=[];
+let audioCtx=null, introOffset=0;
 const $=id=>document.getElementById(id);
 const status=t=>{$('status').textContent=t;};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('speed').oninput=e=>{$('speedVal').textContent=Number(e.target.value).toFixed(2)+'×';};
 
-// ---------- open a document (file, drop, or path) then clean + play ----------
+// ---------------- document loading ----------------
 async function openFile(file){
+  await stopAll();
   status('Opening '+file.name+' …');
   const fd=new FormData(); fd.append('file',file);
   const r=await fetch('/api/upload',{method:'POST',body:fd}); const d=await r.json();
@@ -87,6 +116,7 @@ async function openFile(file){
 }
 async function openPath(){
   const path=$('path').value.trim(); if(!path) return status('Paste a file path first.');
+  await stopAll();
   status('Opening '+path+' …');
   const r=await fetch('/api/open-path',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
   const d=await r.json(); if(d.error) return status(d.error);
@@ -108,23 +138,28 @@ async function process(autoplay){
   const r=await fetch('/api/process',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     session_id:sessionId, read_title_and_author:$('readTitle').checked, config:{}})});
   const d=await r.json(); if(d.error) return status(d.error);
-  chunks=d.chunks; introOffset=d.intro_text?1:0;
-  renderChunks(); renderSkipped(d);
-  status('Ready: '+(d.info.title||d.info.source_path)+' — '+chunks.length+' pieces to read.');
+  chunks=d.chunks; introOffset=d.intro_text?1:0; current=-1; sounding=-1;
+  renderChunks(); renderSkipped(d); updateProgress();
+  status('Ready: '+(d.info.title||d.info.source_path)+' — '+chunks.length+' pieces.');
   if(autoplay) connect(0);
 }
 function renderChunks(){
   $('chunks').innerHTML=chunks.map((c,i)=>
-    `<div class="chunk" data-i="${i}"><small>page ${c.page_start}</small> ${esc(c.text)}</div>`).join('');
-  document.querySelectorAll('.chunk').forEach(el=>el.onclick=()=>startAt(Number(el.dataset.i)));
+    `<div class="chunk" data-i="${i}"><small>page ${c.page_start}</small>${esc(c.text)}</div>`).join('');
+  document.querySelectorAll('.chunk').forEach(el=>el.onclick=()=>seekTo(Number(el.dataset.i)));
+}
+function updateProgress(){
+  const i=sounding>=0?sounding:current;
+  $('progress').textContent=(i>=0&&chunks.length)?('piece '+(i+1)+' / '+chunks.length):'';
+  $('barFill').style.width=(i>=0&&chunks.length)?(((i+1)/chunks.length)*100)+'%':'0%';
 }
 function highlight(apiIndex){
-  current=apiIndex;
+  sounding=apiIndex; current=apiIndex;
   document.querySelectorAll('.chunk').forEach(el=>el.classList.toggle('active',Number(el.dataset.i)===apiIndex));
   const el=document.querySelector('.chunk[data-i="'+apiIndex+'"]');
   if(el) el.scrollIntoView({block:'center'});
   if(chunks[apiIndex]) $('now').textContent=chunks[apiIndex].text;
-  $('progress').textContent=chunks.length?('piece '+(apiIndex+1)+' / '+chunks.length):'';
+  updateProgress();
 }
 function renderSkipped(d){
   const debug=$('debug').checked;
@@ -134,47 +169,69 @@ function renderSkipped(d){
       (debug?` <code>score=${it.score} ${esc(JSON.stringify(it.features))}</code>`:'')+
       ` <button data-restore="${esc(it.fingerprint)}">Restore</button>`+
       ` <button data-always="${esc(it.text)}">Always skip</button></div>`).join('')+'</details>').join('')||'Nothing skipped.';
-  $('flagged').innerHTML=(d.flagged||[]).map(it=>`<div class="skip-item">kept (check): page ${it.page}: ${esc(it.text)}</div>`).join('');
+  $('flagged').innerHTML=(d.flagged||[]).map(it=>`<div class="skip-item">kept (low confidence, check) — page ${it.page}: ${esc(it.text)}</div>`).join('');
   document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
     await fetch('/api/profile/restore',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionId,fingerprint:b.dataset.restore})}); process(false);});
+      body:JSON.stringify({session_id:sessionId,fingerprint:b.dataset.restore})});
+    await stopAll(); process(false);});
   document.querySelectorAll('[data-always]').forEach(b=>b.onclick=async()=>{
     const pat=b.dataset.always.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
     await fetch('/api/profile/always-skip',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionId,pattern:pat})}); process(false);});
+      body:JSON.stringify({session_id:sessionId,pattern:pat})});
+    await stopAll(); process(false);});
 }
-$('debug').onchange=()=>{ if(sessionId) process(false); };
-$('readTitle').onchange=()=>{ if(sessionId) process(false); };
+$('debug').onchange=async()=>{ if(sessionId){ await stopAll(); process(false);} };
+$('readTitle').onchange=async()=>{ if(sessionId){ await stopAll(); process(false);} };
 
-// ---------- playback ----------
+// ---------------- transport state machine ----------------
 function ensureCtx(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
-function stopAudio(){
-  sources.forEach(s=>{try{s.stop()}catch(e){}}); sources=[]; queue=[]; metaQueue=[];
-  if(window.speechSynthesis) speechSynthesis.cancel();
+function setTransport(t){
+  transport=t;
+  $('playBtn').textContent = t==='playing' ? '⏸ Pause' : (t==='paused' ? '▶ Resume' : '▶ Play');
+  const idle = t==='idle';
+  $('stopBtn').disabled=idle; $('prevBtn').disabled=idle; $('nextBtn').disabled=idle;
 }
-function stopAll(msg){
-  playing=false; paused=false; stopAudio();
-  if(ws){ try{ws.send(JSON.stringify({action:'stop'}));}catch(e){} try{ws.close();}catch(e){} ws=null; }
-  $('playBtn').textContent='▶ Play';
+async function flushAudio(){
+  queue=[]; metaQueue=[]; decodeChain=Promise.resolve();
+  if(window.speechSynthesis) speechSynthesis.cancel();
+  if(audioCtx && audioCtx.state==='suspended'){ try{ await audioCtx.resume(); }catch(e){} }
+  sources.forEach(s=>{ try{s.stop();}catch(e){} }); sources=[];
+}
+function closeSocket(){
+  const s=socket; socket=null;
+  if(s){ try{s.send(JSON.stringify({action:'stop'}));}catch(e){} try{s.close();}catch(e){} }
+}
+async function stopAll(msg){
+  gen++; closeSocket(); await flushAudio();
+  setTransport('idle');
   if(msg) status(msg);
 }
-function startAt(i){ stopAll(); if(sessionId) connect(i); }
-function seekTo(apiIndex){
-  if(apiIndex<0||apiIndex>=chunks.length) return;
-  stopAudio(); highlight(apiIndex);
-  if(ws&&ws.readyState===1) ws.send(JSON.stringify({action:'seek',index:apiIndex+introOffset}));
-  else connect(apiIndex);
-  status('Jumped to piece '+(apiIndex+1));
+async function seekTo(i){
+  if(!chunks.length) return;
+  if(i<0) i=0;
+  if(i>=chunks.length){ await stopAll('End of document.'); return; }
+  gen++; closeSocket(); await flushAudio();
+  current=i; highlight(i);
+  connect(i);
 }
-$('playBtn').onclick=()=>{
-  if(!sessionId) return status('Choose a document first.');
-  if(playing){ stopAll('Paused — press Play to start again.'); return; }
-  connect(current>=0?current:0);
+$('playBtn').onclick=async()=>{
+  if(transport==='playing'){
+    if(window.speechSynthesis) speechSynthesis.pause();
+    if(audioCtx) await audioCtx.suspend();
+    setTransport('paused'); status('Paused.');
+  } else if(transport==='paused'){
+    if(window.speechSynthesis) speechSynthesis.resume();
+    if(audioCtx) await audioCtx.resume();
+    setTransport('playing'); status('Playing…');
+  } else {
+    if(!sessionId) return status('Choose a document first.');
+    connect(current>=0?current:0);
+  }
 };
-$('pauseBtn').onclick=()=>{ paused=true; if(audioCtx) audioCtx.suspend(); if(window.speechSynthesis) speechSynthesis.pause(); };
 $('stopBtn').onclick=()=>stopAll('Stopped.');
-$('skipBtn').onclick=()=>seekTo(current+1);
-$('engine').onchange=()=>{ if(playing) startAt(Math.max(0,current)); };
+$('nextBtn').onclick=()=>seekTo((sounding>=0?sounding:current)+1);
+$('prevBtn').onclick=()=>seekTo(Math.max(0,(sounding>=0?sounding:current)-1));
+$('engine').onchange=()=>{ if(transport!=='idle') seekTo(Math.max(0,sounding)); };
 
 function playBuffer(buf, apiIndex){
   const ctx=ensureCtx();
@@ -184,13 +241,22 @@ function playBuffer(buf, apiIndex){
     sources.push(src); highlight(apiIndex); src.start();
   });
 }
-async function pump(){
+function pump(){
   if(pumping) return; pumping=true;
-  while(queue.length && playing){
-    const item=queue.shift();
-    await playBuffer(item.buf, item.api);
-  }
-  pumping=false;
+  (async()=>{
+    try{
+      while(queue.length){
+        const item=queue[0];
+        if(item.gen!==gen){ queue.shift(); continue; }   // stale generation: drop
+        if(transport==='idle') break;
+        queue.shift();
+        await playBuffer(item.buf, item.api);
+      }
+    } finally {
+      pumping=false;
+      if(queue.length && transport!=='idle') pump();     // re-kick anything queued meanwhile
+    }
+  })();
 }
 function speakText(text, apiIndex){
   const u=new SpeechSynthesisUtterance(text);
@@ -201,23 +267,24 @@ function speakText(text, apiIndex){
   speechSynthesis.speak(u);
 }
 function connect(startApi){
-  stopAudio();
+  gen++; const myGen=gen;
+  decodeChain=Promise.resolve(); queue=[]; metaQueue=[];
   const engine=$('engine').value, voice=$('voice').value, speed=$('speed').value;
   const url='ws://'+location.host+'/ws/play/'+sessionId+'?engine='+engine+
             '&voice='+encodeURIComponent(voice)+'&speed='+speed+'&start='+(startApi+introOffset);
-  ws=new WebSocket(url); ws.binaryType='arraybuffer'; playing=true; paused=false;
-  $('playBtn').textContent='⏸ Pause';
-  status('Playing…');
-  ws.onmessage=ev=>{
+  socket=new WebSocket(url); socket.binaryType='arraybuffer';
+  setTransport('playing'); status('Playing…');
+  socket.onmessage=ev=>{
+    if(myGen!==gen) return;                              // stale socket: ignore everything
     if(ev.data instanceof ArrayBuffer){
       const data=ev.data;
       decodeChain=decodeChain.then(async()=>{
-        if(!playing) return;
+        if(myGen!==gen || transport==='idle') return;
         try{
           const buf=await ensureCtx().decodeAudioData(data.slice(0));
-          const meta=metaQueue.shift()||{};
-          queue.push({buf, api:(meta.index??startApi)-introOffset});
-          pump();
+          if(myGen!==gen) return;
+          const meta=metaQueue.shift(); if(!meta) return;
+          queue.push({buf, api:meta.api, gen:myGen}); pump();
         }catch(e){}
       });
       return;
@@ -231,15 +298,16 @@ function connect(startApi){
         $('voice').innerHTML=m.voices.map(v=>'<option>'+esc(v)+'</option>').join('');
         if(cur) $('voice').value=cur;
       }
-    } else if(m.type==='chunk'){ metaQueue.push(m); }
+    } else if(m.type==='chunk'){ metaQueue.push({api}); }
     else if(m.type==='text_chunk'){ speakText(m.text,api); }
     else if(m.type==='notice'){ status(m.message); }
-    else if(m.type==='done'){ playing=false; $('playBtn').textContent='▶ Play'; status('Finished.'); }
-    else if(m.type==='error'){ playing=false; status('Error: '+m.message); }
+    else if(m.type==='done'){ if(myGen===gen){ setTransport('idle'); status('Finished. Press Play to read again.'); } }
+    else if(m.type==='error'){ if(myGen===gen){ setTransport('idle'); status('Error: '+m.message); } }
   };
-  ws.onclose=()=>{ playing=false; $('playBtn').textContent='▶ Play'; };
-  ws.onerror=()=>status('Connection error — is the server running?');
+  socket.onclose=()=>{ if(myGen!==gen) return; if(transport!=='idle') setTransport('idle'); };
+  socket.onerror=()=>{ if(myGen===gen) status('Connection error — is the server running?'); };
 }
+setTransport('idle');
 if(window.speechSynthesis) speechSynthesis.getVoices();
 </script>
 </body></html>

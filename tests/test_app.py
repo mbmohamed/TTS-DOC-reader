@@ -40,6 +40,49 @@ def test_open_process_pipeline(client):
     assert "Left Book Title" not in body
 
 
+def _recv_until(ws, want_type, max_msgs=12):
+    """Receive messages (skipping audio frames after chunk msgs) until want_type."""
+    for _ in range(max_msgs):
+        m = ws.receive_json()
+        if m.get("type") == "chunk":
+            ws.receive_bytes()
+        if m.get("type") == want_type:
+            return m
+    raise AssertionError(f"never received {want_type}")
+
+
+def test_websocket_seek_resumes(client):
+    c, pdf = client
+    sid = c.post("/api/open-path", json={"path": str(pdf)}).json()["session_id"]
+    proc = c.post("/api/process", json={"session_id": sid}).json()
+    assert len(proc["chunks"]) >= 3
+    with c.websocket_connect(f"/ws/play/{sid}?engine=fake&start=0") as ws:
+        assert ws.receive_json()["type"] == "meta"
+        m = ws.receive_json(); assert m["type"] == "chunk"
+        assert ws.receive_bytes()[:4] == b"RIFF"
+        ws.send_json({"action": "seek", "index": 2})
+        meta = _recv_until(ws, "meta")          # new generation after seek
+        chunk = _recv_until(ws, "chunk")   # helper also consumed its RIFF frame
+        assert chunk["index"] == 2
+        ws.send_json({"action": "stop"})
+
+
+def test_websocket_reconnect_after_abrupt_close(client):
+    c, pdf = client
+    sid = c.post("/api/open-path", json={"path": str(pdf)}).json()["session_id"]
+    c.post("/api/process", json={"session_id": sid})
+    with c.websocket_connect(f"/ws/play/{sid}?engine=fake&start=0") as ws:
+        assert ws.receive_json()["type"] == "meta"
+        assert ws.receive_json()["type"] == "chunk"
+        assert ws.receive_bytes()[:4] == b"RIFF"
+    # abrupt close handled: a fresh connection can start mid-document
+    with c.websocket_connect(f"/ws/play/{sid}?engine=fake&start=1") as ws:
+        assert ws.receive_json()["type"] == "meta"
+        chunk = _recv_until(ws, "chunk")
+        assert chunk["index"] == 1
+        ws.send_json({"action": "stop"})
+
+
 def test_websocket_fake_engine_streams_audio(client):
     c, pdf = client
     sid = c.post("/api/open-path", json={"path": str(pdf)}).json()["session_id"]
