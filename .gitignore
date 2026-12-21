@@ -13,3 +13,5 @@ fixtures/real/*
 # Per-document profiles / local state
 .tts-doc-reader/
 *.log
+# Machine-specific bake-off timings
+bakeoff-results.json

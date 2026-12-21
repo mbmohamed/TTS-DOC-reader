@@ -119,6 +119,12 @@ def _epub_spine(zf: zipfile.ZipFile, info: DocInfo) -> list[str]:
                 title = (el.text or "").strip()
             else:
                 author = (el.text or "").strip()
+        elif name in ("title", "creator"):
+            # OPF 2.x uses dc:title / dc:creator elements
+            if name == "title" and not title:
+                title = (el.text or "").strip()
+            elif name == "creator" and not author:
+                author = (el.text or "").strip()
     info.title, info.author = title, author
     out = []
     for ref in spine:

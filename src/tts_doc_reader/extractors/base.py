@@ -39,12 +39,15 @@ def assign_columns(blocks: list[Block], page_width: float) -> None:
 
     Only splits when a clear gutter exists (many blocks fully on each side,
     few crossing it), so single-column pages are never mis-split."""
-    if len(blocks) < 8 or page_width <= 0:
+    # only reasonably narrow lines can be column text (headings/full-width
+    # lines must not trigger a split)
+    blocks = [b for b in blocks if b.bbox.width <= 0.65 * page_width] or blocks
+    if len(blocks) < 4 or page_width <= 0:
         return
-    candidates = sorted({round(b.bbox.center_x) for b in blocks
-                         if 0.35 * page_width < b.bbox.center_x < 0.65 * page_width})
     best = None
-    for gx in candidates:
+    gx = int(0.30 * page_width)
+    while gx < 0.70 * page_width:
+        gx += max(4, int(0.02 * page_width))
         left = sum(1 for b in blocks if b.bbox.x1 <= gx + 2)
         right = sum(1 for b in blocks if b.bbox.x0 >= gx - 2)
         cross = len(blocks) - left - right

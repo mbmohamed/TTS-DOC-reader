@@ -1,0 +1,411 @@
+"""Local web UI server (binds 127.0.0.1 only).
+
+Audio safety: synthesised audio exists only as in-memory float32 arrays and
+in-memory WAV bytes sent over a localhost WebSocket. Nothing audio-related
+is ever written to disk (see tests/test_no_audio_files.py).
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import io
+import json
+import os
+import re
+import threading
+import time
+import uuid
+import wave
+from pathlib import Path
+
+import numpy as np
+from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from .blocks import Chunk
+from .cleaner import CleanerConfig, load_config
+from .pipeline import DocumentPipeline, ProcessedDoc
+from .player import apply_speed, normalize_loudness, resample_linear
+from .tts import EngineUnavailable, get_engine, resolve_engine
+
+STATIC_DIR = Path(__file__).parent / "static"
+SESSIONS: dict[str, dict] = {}
+
+
+def profiles_dir() -> Path:
+    env = os.environ.get("TTS_DOC_READER_PROFILES")
+    p = Path(env) if env else Path.home() / ".local" / "share" / "tts-doc-reader" / "profiles"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _doc_key(session: dict) -> str:
+    raw = session.get("doc_key") or session.get("name", "doc")
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def load_profile(session: dict) -> dict:
+    f = profiles_dir() / f"{_doc_key(session)}.json"
+    if f.exists():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"restored_fingerprints": [], "always_skip_patterns": []}
+
+
+def save_profile(session: dict, profile: dict):
+    (profiles_dir() / f"{_doc_key(session)}.json").write_text(
+        json.dumps(profile, indent=2), encoding="utf-8")
+
+
+def wav_bytes(pcm: np.ndarray, sr: int) -> bytes:
+    buf = io.BytesIO()
+    ints = np.clip(pcm * 32767, -32768, 32767).astype(np.int16)
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(ints.tobytes())
+    return buf.getvalue()
+
+
+class OpenPathReq(BaseModel):
+    path: str
+
+
+class ProcessReq(BaseModel):
+    session_id: str
+    config: dict = {}
+    read_title_and_author: bool = False
+
+
+class ProfileReq(BaseModel):
+    session_id: str
+    fingerprint: str = ""
+    pattern: str = ""
+
+
+def _make_session(source, name: str) -> dict:
+    sid = uuid.uuid4().hex[:12]
+    pipe = DocumentPipeline(source, filename=name)
+    info = pipe.info
+    session = {"id": sid, "pipeline": pipe, "name": name, "info": info,
+               "doc_key": f"{name}:{info.page_count}", "processed": None, "engines": {}}
+    SESSIONS[sid] = session
+    return session
+
+
+def _config_from(session: dict, overrides: dict) -> CleanerConfig:
+    cfg = load_config()
+    profile = load_profile(session)
+    cfg.restored_fingerprints = set(profile.get("restored_fingerprints", []))
+    cfg.extra_full_line_patterns = list(profile.get("always_skip_patterns", []))
+    for k, v in (overrides or {}).items():
+        if hasattr(cfg, k) and isinstance(v, (bool, str, float, int)):
+            setattr(cfg, k, v)
+    return cfg
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="TTS-DOC-reader")
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/api/health")
+    def health():
+        import shutil
+        pocket = (Path.home() / ".cache" / "tts-doc-reader" / "pocket-tts-onnx/onnx/english_2026-04").exists()
+        return {"ok": True, "engines": {
+            "junco": {"label": "Junco (lite)", "available": _can_import("flockspeech")},
+            "pocket": {"label": "Pocket TTS ONNX INT8 (quality)", "available": pocket},
+            "kokoro": {"label": "Kokoro-82M ONNX (optional)", "available": _can_import("kokoro_onnx")},
+            "system": {"label": "System/browser TTS", "available": True},
+        }, "espeak_ng": shutil.which("espeak-ng") is not None}
+
+    def _can_import(name):
+        try:
+            __import__(name)
+            return True
+        except Exception:
+            return False
+
+    @app.post("/api/open-path")
+    def open_path(req: OpenPathReq):
+        p = Path(req.path).expanduser()
+        if not p.exists():
+            return JSONResponse({"error": f"no such file: {p}"}, status_code=404)
+        s = _make_session(str(p), p.name)
+        return {"session_id": s["id"], "info": _info_dict(s["info"])}
+
+    @app.post("/api/upload")
+    async def upload(file: UploadFile = File(...)):
+        data = await file.read()
+        s = _make_session(data, file.filename or "upload")
+        s["doc_key"] = f"{s['name']}:{len(data)}"
+        return {"session_id": s["id"], "info": _info_dict(s["info"])}
+
+    @app.post("/api/process")
+    def process(req: ProcessReq):
+        s = SESSIONS.get(req.session_id)
+        if not s:
+            return JSONResponse({"error": "unknown session"}, status_code=404)
+        cfg = _config_from(s, req.config)
+        processed: ProcessedDoc = s["pipeline"].collect(
+            cfg, read_title_and_author=req.read_title_and_author)
+        s["processed"] = processed
+        return _processed_dict(processed)
+
+    @app.post("/api/profile/restore")
+    def profile_restore(req: ProfileReq):
+        s = SESSIONS.get(req.session_id)
+        if not s:
+            return JSONResponse({"error": "unknown session"}, status_code=404)
+        prof = load_profile(s)
+        if req.fingerprint and req.fingerprint not in prof["restored_fingerprints"]:
+            prof["restored_fingerprints"].append(req.fingerprint)
+        save_profile(s, prof)
+        return {"ok": True, "profile": prof}
+
+    @app.post("/api/profile/always-skip")
+    def profile_always_skip(req: ProfileReq):
+        s = SESSIONS.get(req.session_id)
+        if not s:
+            return JSONResponse({"error": "unknown session"}, status_code=404)
+        prof = load_profile(s)
+        pat = req.pattern
+        try:
+            re.compile(pat)
+        except re.error:
+            pat = re.escape(pat)
+        if pat and pat not in prof["always_skip_patterns"]:
+            prof["always_skip_patterns"].append(pat)
+        save_profile(s, prof)
+        return {"ok": True, "profile": prof}
+
+    @app.websocket("/ws/play/{session_id}")
+    async def play_ws(websocket: WebSocket, session_id: str):
+        await websocket.accept()
+        session = SESSIONS.get(session_id)
+        if not session or not session.get("processed"):
+            await websocket.send_json({"type": "error", "message": "process the document first"})
+            await websocket.close()
+            return
+        params = websocket.query_params
+        engine_id = params.get("engine", "junco")
+        voice = params.get("voice") or None
+        try:
+            speed = float(params.get("speed", "1.0"))
+        except Exception:
+            speed = 1.0
+        try:
+            start = int(params.get("start", "0"))
+        except Exception:
+            start = 0
+        chunks: list[Chunk] = session["processed"].chunks
+        if session["processed"].intro_text:
+            chunks = [Chunk(text=session["processed"].intro_text, boundary="heading", index=-1)] + chunks
+
+        control_q: asyncio.Queue = asyncio.Queue()
+
+        async def reader():
+            try:
+                while True:
+                    msg = await websocket.receive_text()
+                    await control_q.put(json.loads(msg))
+            except Exception:
+                await control_q.put({"action": "stop"})
+
+        reader_task = asyncio.create_task(reader())
+        current_start = start
+        stop_all = False
+        while not stop_all:
+            # resolve/load engine (cached per session)
+            events: list[str] = []
+            if engine_id == "system":
+                engine = None
+            elif engine_id in session["engines"]:
+                engine = session["engines"][engine_id]
+            else:
+                try:
+                    engine, events = resolve_engine(engine_id)
+                    engine_id = engine.id
+                    session["engines"][engine_id] = engine
+                except EngineUnavailable as exc:
+                    await websocket.send_json({"type": "error", "message": str(exc)})
+                    break
+            await websocket.send_json({"type": "meta", "has_intro": bool(session["processed"].intro_text), "engine": engine_id,
+                                        "sample_rate": getattr(engine, "sample_rate", 44100) if engine else 44100,
+                                        "events": events, "total_chunks": len(chunks),
+                                        "voices": getattr(engine, "voices", []) if engine else ["default"]})
+            if engine_id == "system":
+                result = await _play_system(websocket, chunks, current_start, control_q)
+            else:
+                result = await _play_audio(websocket, engine, chunks, current_start,
+                                           voice, speed, control_q, session)
+            if result.get("seek") is not None:
+                current_start = result["seek"]
+                engine_id = result.get("engine", engine_id)
+                continue
+            stop_all = True
+        reader_task.cancel()
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+    return app
+
+
+def _info_dict(info) -> dict:
+    return {"title": info.title, "author": info.author,
+            "page_count": info.page_count, "source_path": info.source_path}
+
+
+def _processed_dict(p: ProcessedDoc) -> dict:
+    from collections import defaultdict
+    grouped: dict[str, list] = defaultdict(list)
+    for s in p.skipped:
+        grouped[s.reason].append(s.to_dict())
+    return {
+        "info": _info_dict(p.info),
+        "intro_text": p.intro_text,
+        "chunks": [{"index": c.index, "text": c.text, "page_start": c.page_start,
+                    "page_end": c.page_end, "boundary": c.boundary} for c in p.chunks],
+        "skipped_by_reason": dict(grouped),
+        "skipped_count": len(p.skipped),
+        "flagged": [s.to_dict() for s in p.flagged],
+    }
+
+
+async def _play_system(websocket, chunks, start, control_q):
+    i = start
+    while i < len(chunks):
+        # drain control messages without blocking long
+        while not control_q.empty():
+            msg = control_q.get_nowait()
+            if msg.get("action") == "stop":
+                return {}
+            if msg.get("action") == "seek":
+                return {"seek": int(msg.get("index", i))}
+        c = chunks[i]
+        await websocket.send_json({"type": "text_chunk", "index": c.index, "text": c.text,
+                                   "page": c.page_start, "boundary": c.boundary})
+        await asyncio.sleep(0.05)
+        i += 1
+    await websocket.send_json({"type": "done", "stats": {"chunks_played": len(chunks) - start}})
+    return {}
+
+
+async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q, session):
+    loop = asyncio.get_running_loop()
+    token_holder: dict = {}
+
+    class _Tok:
+        def __init__(self):
+            self.ev = threading.Event()
+        def cancel(self): self.ev.set()
+        @property
+        def cancelled(self): return self.ev.is_set()
+        def check(self):
+            if self.ev.is_set(): raise InterruptedError("cancelled")
+
+    token = _Tok()
+    token_holder["t"] = token
+    aq: asyncio.Queue = asyncio.Queue(maxsize=3)
+    stats = {"synth": 0.0, "audio": 0.0, "played": 0}
+    rtf_flags: list = []
+
+    def _put_poll(item) -> bool:
+        fut = asyncio.run_coroutine_threadsafe(aq.put(item), loop)
+        while not token.cancelled:
+            try:
+                fut.result(timeout=0.25)
+                return True
+            except TimeoutError:
+                continue
+            except Exception:
+                return False
+        fut.cancel()
+        return False
+
+    def producer(from_index: int):
+        for c in chunks[from_index:]:
+            if token.cancelled:
+                break
+            t0 = time.perf_counter()
+            try:
+                accepts_speed = engine.id in ("junco", "kokoro")
+                pieces = list(engine.synthesize_iter(
+                    c.text, voice=voice, speed=speed if accepts_speed else 1.0, token=token))
+            except InterruptedError:
+                break
+            except Exception as exc:
+                _put_poll({"type": "error", "message": str(exc)})
+                break
+            dt = time.perf_counter() - t0
+            pcm = np.concatenate(pieces) if pieces else np.empty(0, dtype=np.float32)
+            pcm = resample_linear(pcm, engine.sample_rate, 44100)
+            if engine.id not in ("junco", "kokoro"):
+                pcm = apply_speed(pcm, 44100, speed)
+            pcm = normalize_loudness(pcm)
+            dur = len(pcm) / 44100
+            stats["synth"] += dt; stats["audio"] += dur
+            if dur > 0 and dt / dur > 1.0 and engine.id != "junco":
+                rtf_flags.append((c.index, dt / dur))
+            item = {"type": "audio", "index": c.index, "text": c.text,
+                    "page": c.page_start, "boundary": c.boundary, "wav": wav_bytes(pcm, 44100)}
+            if not _put_poll(item):
+                break
+        if not token.cancelled:
+            _put_poll(None)
+
+    th = threading.Thread(target=producer, args=(start,), daemon=True)
+    th.start()
+    seek_target = None
+    try:
+        while True:
+            # poll control messages between chunks (pause is client-side via
+            # AudioContext.suspend; server backpressure follows automatically)
+            while not control_q.empty():
+                msg = control_q.get_nowait()
+                if msg.get("action") == "stop":
+                    token.cancel()
+                    return {}
+                if msg.get("action") == "seek":
+                    seek_target = int(msg.get("index", start))
+                    token.cancel()
+            try:
+                item = await asyncio.wait_for(aq.get(), timeout=0.2)
+            except asyncio.TimeoutError:
+                continue
+            if item is None:
+                break
+            if token.cancelled:
+                break
+            stats["played"] += 1
+            if item.get("type") == "error":
+                await websocket.send_json(item)
+                break
+            await websocket.send_json({"type": "chunk", "index": item["index"], "text": item["text"],
+                                       "page": item["page"], "boundary": item["boundary"]})
+            await websocket.send_bytes(item["wav"])
+            if rtf_flags and engine.id != "junco":
+                idx, rtf = rtf_flags[0]
+                await websocket.send_json({
+                    "type": "notice",
+                    "message": f"Slow engine (RTF {rtf:.2f} > 1.0): switching to lite Junco engine."})
+                token.cancel()
+                return {"seek": idx if idx >= 0 else start, "engine": "junco"}
+    finally:
+        token.cancel()
+        th.join(timeout=10)
+    if seek_target is not None:
+        return {"seek": seek_target, "engine": engine.id}
+    rtf = stats["synth"] / stats["audio"] if stats["audio"] else 0.0
+    await websocket.send_json({"type": "done", "stats": {
+        "chunks_played": stats["played"], "rtf": round(rtf, 3)}})
+    return {}
