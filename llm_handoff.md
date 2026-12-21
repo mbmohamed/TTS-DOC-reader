@@ -206,7 +206,13 @@ in VB-4 after upload works.
 - **Acceptance:** profile selected + Pocket → cloned voice speaks; bad sample
   → Junco fallback with notice; RTF>1 auto-switch unchanged.
 - **Gate:** unit tests (fake backend) + real Pocket smoke behind env flag.
-- **Branch:** `feature/voicebox-pocket-clone` (needs VB-1) — **Status: QUEUED**
+- **Branch:** `feature/voicebox-pocket-clone` (needs VB-1)
+- **Status: DONE** — `application/voice_resolution.py` (pure service),
+  `app.py` wires it into `/ws/play` meta events; `PocketEngine.load()` now
+  degrades on gated warmup (`load_warnings`) instead of failing, so cloned
+  profiles work without `HF_TOKEN` while presets fall back to Junco with a
+  notice. Tests: `tests/test_voice_resolution.py` (real Pocket smoke opt-in
+  via `TTS_DOC_READER_TEST_POCKET=1`).
 
 ### VB-3 — Kokoro ONNX preset voices
 - **Scope:** complete adapter: approved-download support for
