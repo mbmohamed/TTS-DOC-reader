@@ -1,13 +1,18 @@
-"""Optional Kokoro-82M ONNX tier via the `kokoro-onnx` package (lazy).
+"""Kokoro-82M ONNX adapter ("preset voices" tier, VB-3).
 
-Not installed by default. Requires local model+voices files:
+Driven adapter behind the TtsEngine port. Uses the `kokoro-onnx` package
+(ONNX Runtime, no PyTorch) with local model+voices files:
   pip install "tts-doc-reader[kokoro]"
-  # plus kokoro-v1.0.onnx and voices-v1.0.bin under ~/.cache/tts-doc-reader/kokoro/
-Only the in-memory create() API is used; audio is never written to disk.
+  python scripts/download_models.py --kokoro --approve-download
+Files land in ~/.cache/tts-doc-reader/kokoro/ (or KOKORO_MODEL/KOKORO_VOICES).
+Only in-memory audio arrays are produced — never written to disk.
+English presets only (project scope); catalogue follows the Voicebox
+Kokoro voice table (ids/display names/genders).
 """
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,9 +20,8 @@ import numpy as np
 
 from .base import CancelToken, EngineUnavailable, TtsEngine, as_float32
 
-
-# English preset catalogue (id, display name, gender). Voice *vectors* ship
-# in the kokoro voices file; this is the selectable English subset (VB-3).
+# English preset catalogue (id, display name, gender). Voice vectors ship in
+# the kokoro voices file; this is the selectable English subset (VB-3).
 ENGLISH_PRESETS: list[tuple[str, str, str]] = [
     ("af_alloy", "Alloy", "female"), ("af_aoede", "Aoede", "female"),
     ("af_bella", "Bella", "female"), ("af_heart", "Heart", "female"),
@@ -35,6 +39,8 @@ ENGLISH_PRESETS: list[tuple[str, str, str]] = [
     ("bm_daniel", "Daniel", "male"), ("bm_fable", "Fable", "male"),
     ("bm_george", "George", "male"), ("bm_lewis", "Lewis", "male"),
 ]
+MODEL_FILENAMES = ("kokoro-v1.0.int8.onnx", "kokoro-v1.0.onnx", "kokoro-v1.0.fp16.onnx")
+VOICES_FILENAME = "voices-v1.0.bin"
 
 
 def kokoro_presets() -> list[dict]:
@@ -42,43 +48,72 @@ def kokoro_presets() -> list[dict]:
             for vid, label, gender in ENGLISH_PRESETS]
 
 
-def _find(name: str, env: str) -> Path | None:
+def kokoro_cache_dir() -> Path:
+    return Path.home() / ".cache" / "tts-doc-reader" / "kokoro"
+
+
+def _find(names: tuple[str, ...], env: str) -> Path | None:
     if os.environ.get(env):
         return Path(os.environ[env])
-    cand = Path.home() / ".cache" / "tts-doc-reader" / "kokoro" / name
-    return cand if cand.exists() else None
+    for name in names:
+        cand = kokoro_cache_dir() / name
+        if cand.exists():
+            return cand
+    return None
 
 
 class KokoroEngine(TtsEngine):
     id = "kokoro"
-    display_name = "Kokoro-82M ONNX (optional)"
+    display_name = "Kokoro-82M ONNX (presets)"
     licence = "Apache-2.0 (hexgrad/Kokoro-82M)"
-    voices = ["af_heart", "am_michael", "af_bella"]
+    voices = [vid for vid, _, _ in ENGLISH_PRESETS]
 
     def load(self, opts: dict | None = None) -> None:
         super().load(opts)
+        self._lock = threading.Lock()
         try:
             from kokoro_onnx import Kokoro
         except ImportError as exc:
             raise EngineUnavailable(
                 "kokoro-onnx not installed. Run: pip install \"tts-doc-reader[kokoro]\" "
-                "and place kokoro-v1.0.onnx + voices-v1.0.bin in "
-                "~/.cache/tts-doc-reader/kokoro/ (or set KOKORO_MODEL/KOKORO_VOICES).") from exc
-        model = _find("kokoro-v1.0.onnx", "KOKORO_MODEL")
-        voices = _find("voices-v1.0.bin", "KOKORO_VOICES")
-        if not model or not voices:
-            raise EngineUnavailable("Kokoro model/voices files not found (see module docstring).")
-        self._tts = Kokoro(str(model), str(voices))
-        _ = as_float32(self._tts.create("Ready.", voice=self.voices[0], speed=1.0, lang="en-us")[0])
+                "and download the model once: "
+                "python scripts/download_models.py --kokoro --approve-download") from exc
+        model = _find(MODEL_FILENAMES, "KOKORO_MODEL")
+        voices_file = _find((VOICES_FILENAME,), "KOKORO_VOICES")
+        if not model or not voices_file:
+            raise EngineUnavailable(
+                "Kokoro model/voices files not found. Run once: "
+                "python scripts/download_models.py --kokoro --approve-download "
+                "(or set KOKORO_MODEL / KOKORO_VOICES).")
+        self._tts = Kokoro(str(model), str(voices_file))
+        # Intersect the voices file with our English catalogue when possible.
+        try:
+            available = {str(v) for v in self._tts.get_voices()}
+        except Exception:
+            available = set()
+        catalogue = [vid for vid, _, _ in ENGLISH_PRESETS]
+        self.voices = [v for v in catalogue if not available or v in available] or catalogue
+        self.sample_rate = 24000
+        default_voice = "af_heart" if "af_heart" in self.voices else self.voices[0]
+        _ = as_float32(self._tts.create("Ready.", voice=default_voice, speed=1.0, lang="en-us")[0])
 
     def synthesize_iter(self, text: str, *, voice: str | None = None,
                         speed: float = 1.0, token: CancelToken | None = None) -> Iterator[np.ndarray]:
-        if not hasattr(self, "_tts"):
+        with self._lock:
+            yield from self._synthesize_locked(text, voice=voice, speed=speed, token=token)
+
+    def _synthesize_locked(self, text: str, *, voice: str | None = None,
+                           speed: float = 1.0, token: CancelToken | None = None) -> Iterator[np.ndarray]:
+        if not hasattr(self, "_tts") or self._tts is None:
             raise EngineUnavailable("KokoroEngine.load() not called")
         if token:
             token.check()
-        samples, sr = self._tts.create(text, voice=voice or self.voices[0],
-                                       speed=float(speed), lang="en-us")
+        chosen = voice or self.voices[0]
+        if chosen not in self.voices:
+            raise EngineUnavailable(
+                f"Unknown Kokoro voice '{chosen}'. Available: {', '.join(self.voices)}")
+        lang = "en-gb" if chosen.startswith("b") else "en-us"
+        samples, sr = self._tts.create(text, voice=chosen, speed=float(speed), lang=lang)
         self.sample_rate = int(sr)
         arr = as_float32(samples)
         if arr.size:

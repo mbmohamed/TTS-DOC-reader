@@ -2,6 +2,7 @@
 """One-time, user-approved model downloads. Nothing downloads implicitly.
 
   python scripts/download_models.py --pocket --approve-download
+  python scripts/download_models.py --kokoro --approve-download
   python scripts/download_models.py --junco   # check bundled Junco install
 
 Pocket bundle: theoracleguy/pocket-tts-onnx (CC-BY-4.0), english_2026-04 INT8,
@@ -59,6 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--pocket", action="store_true")
+    g.add_argument("--kokoro", action="store_true", help="Kokoro-82M ONNX INT8 + voices (~134 MB)")
     g.add_argument("--junco", action="store_true", help="verify the bundled Junco (flockspeech) install")
     ap.add_argument("--approve-download", action="store_true",
                     help="required consent flag for network download (Pocket only)")
@@ -73,6 +75,21 @@ def main():
         except ImportError:
             print("flockspeech not installed. Run: pip install \"tts-doc-reader[junco]\"")
             return 1
+
+    if args.kokoro:
+        # ONNX conversion of hexgrad/Kokoro-82M (Apache-2.0) published by
+        # thewh1teagle/kokoro-onnx release "model-files-v1.1" (asset names
+        # verified via the GitHub releases API).
+        base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1"
+        kdest = Path.home() / ".cache" / "tts-doc-reader" / "kokoro"
+        print(f"Kokoro-82M ONNX INT8 + voices -> {kdest} (~134 MB)")
+        if not args.approve_download:
+            print("Refusing to download without --approve-download (user consent required).")
+            return 2
+        for name in ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin"):
+            download(f"{base}/{name}", kdest / name)
+        print("Done. Kokoro engine is available in the UI when kokoro-onnx is installed.")
+        return 0
 
     dest = Path(args.dest)
     total = sum(1 for _ in BUNDLE_FILES)

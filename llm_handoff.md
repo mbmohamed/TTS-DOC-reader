@@ -226,7 +226,12 @@ in VB-4 after upload works.
 - **Acceptance:** presets synthesize when files present; absent → Kokoro
   disabled with instructions, other engines unaffected; RTF/load reported.
 - **Gate:** fake-backend tests + real download/RTF smoke on this machine.
-- **Branch:** `feature/voicebox-kokoro-presets` (no deps; ∥ VB-2) — **QUEUED**
+- **Branch:** `feature/voicebox-kokoro-presets` (no deps; ∥ VB-2)
+- **Status: DONE** — adapter completed (thread-locked, voice validation,
+  en-us/en-gb by prefix, catalogue∩voices-file at load); approved download
+  (`--kokoro`, thewh1teagle INT8 release, ~134 MB) verified on this machine:
+  28 English voices, load 1.7 s, short-sentence RTF ≈0.50.
+  Tests: `tests/test_kokoro.py` (real smoke opt-in `TTS_DOC_READER_TEST_KOKORO=1`).
 
 ### VB-4 — UI voice picker + profile creation
 - **Scope:** Listen-section voice dropdown grouped by capability
