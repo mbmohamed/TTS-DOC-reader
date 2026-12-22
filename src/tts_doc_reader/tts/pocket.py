@@ -30,6 +30,22 @@ def default_models_dir() -> Path:
     return Path.home() / ".cache" / "tts-doc-reader" / "pocket-tts-onnx"
 
 
+def pocket_bundle_available() -> bool:
+    return (default_models_dir() / "onnx" / BUNDLE).exists()
+
+
+def predefined_voices_from_bundle() -> list[str]:
+    """Predefined voice names from the downloaded bundle metadata (no model load)."""
+    bundle = default_models_dir() / "onnx" / BUNDLE / "bundle.json"
+    if not bundle.exists():
+        return []
+    try:
+        data = json.loads(bundle.read_text(encoding="utf-8"))
+        return [str(v) for v in (data.get("predefined_voices") or [])]
+    except Exception:
+        return []
+
+
 class PocketEngine(TtsEngine):
     id = "pocket"
     display_name = "Pocket TTS ONNX INT8 (quality)"

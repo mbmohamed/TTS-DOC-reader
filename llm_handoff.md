@@ -120,6 +120,8 @@ Extractor ──> Cleaner ──> Normalizer ──> Segmenter ──> TTS engin
 | `518070f` | Bake-off with WER in README. Junco: load 0.46 s, TTFA 0.5–1.7 s, RTF 0.075/0.062 (plain/long-2000w), WER 0.137/0.091. Pocket (cloned-WAV path): load 1.44 s, TTFA 2.6–9.1 s, RTF 0.359/0.358, WER 0.098/0.091, no failures incl. long chapter. **Default = Junco.** | `scripts/bakeoff.py --wer` |
 | `743f18d` | Simple one-step UI (drop/pick document → auto clean + play). | `test_app` UI test; live server smoke. |
 | `23c6055` | **Transport fix + refined UI.** Root causes found & fixed: (a) server seek deadlock — producer exited without end-of-stream sentinel and consumer only checked cancel after receiving an item → wait forever (reproduced >30 s hang); fixed with timeout-cancel check, forced sentinel, `asyncio.to_thread(join)` instead of blocking the event loop, disconnect-safe sends, Junco lock. (b) UI: pause had no resume, stale WebSocket handlers killed new connections; rebuilt generation-guarded state machine (idle/playing/paused, single Play/Pause/Resume toggle, seek = flush + reconnect). | 64 tests pass; **Chromium Playwright E2E 11/11**: autoplay, pause→Resume, resume, skip-next, seek-while-paused, click-chunk jump, stop, play-after-stop, no JS errors. |
+| `507f786` | Cleaner fix by user: missing `_is_toc_line` method (latent crash on TOC pages) + `PAGE_NUMBER_RE` correction. | (in full suite) |
+| backend-api-refinement | VB-4 **backend-only** (user cancelled UI tasks — they have a React template to link later): voice catalog moved to pure application service `application/voice_catalog.py`; adapters expose `pocket_bundle_available()`/`predefined_voices_from_bundle()`/`kokoro_files_available()`; new `GET /api/engines`; `/api/health` unified on catalog; localhost-only CORS for separate-frontend linking; `docs/API.md` contract (REST + WebSocket protocol, voice resolution semantics) for the React template. Built-in `static/index.html` left as-is. | `tests/test_api_catalog.py` (catalog shape, /api/engines, CORS allow localhost / block remote) |
 
 ### Fixtures & test assets
 
@@ -233,7 +235,14 @@ in VB-4 after upload works.
   28 English voices, load 1.7 s, short-sentence RTF ≈0.50.
   Tests: `tests/test_kokoro.py` (real smoke opt-in `TTS_DOC_READER_TEST_KOKORO=1`).
 
-### VB-4 — UI voice picker + profile creation
+### VB-4 — UI voice picker + profile creation — **UI CANCELLED, backend done**
+
+> User decision (2026-12-23): ignore UI tasks; they will link their own
+> ready-made React template to our endpoints later. Backend scope completed
+> on `feature/backend-api-refinement` (catalog service, `/api/engines`,
+> CORS, `docs/API.md`). Original UI spec retained below for reference if the
+> built-in UI is ever revisited; the picker must consume `/api/voices`
+> (profiles + engine capabilities) rather than engine `meta.voices`.
 - **Scope:** Listen-section voice dropdown grouped by capability
   (Junco fixed voice / Pocket profiles+N predefined / Kokoro presets /
   System voices), sourced from `/api/voices` capabilities; “New voice

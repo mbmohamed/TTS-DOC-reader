@@ -66,34 +66,36 @@ def save_profile(session: dict, profile: dict):
         json.dumps(profile, indent=2), encoding="utf-8")
 
 
-def _pocket_predefined_voices() -> list[str]:
+def _can_import(name: str) -> bool:
+    import importlib.util
     try:
-        from .tts.pocket import default_models_dir
-        bundle = default_models_dir() / "onnx" / "english_2026-04" / "bundle.json"
-        if bundle.exists():
-            data = json.loads(bundle.read_text(encoding="utf-8"))
-            v = data.get("predefined_voices") or []
-            return [str(x) for x in v]
+        return importlib.util.find_spec(name) is not None
     except Exception:
-        pass
-    return []
+        return False
+
+
+def _voice_catalog() -> dict:
+    """Assemble catalog inputs from adapters, delegate shaping to the
+    application service (hexagonal: rules in application/, I/O here)."""
+    from .application.voice_catalog import build_voice_catalog
+    from .tts.kokoro import kokoro_files_available, kokoro_presets
+    from .tts.pocket import pocket_bundle_available, predefined_voices_from_bundle
+    return build_voice_catalog(
+        profiles=[p.to_dict() for p in list_profiles()],
+        pocket_predefined=predefined_voices_from_bundle(),
+        kokoro_presets=kokoro_presets(),
+        availability={
+            "junco": _can_import("flockspeech"),
+            "pocket": pocket_bundle_available(),
+            "kokoro": _can_import("kokoro_onnx") and kokoro_files_available(),
+            "system": True,
+        },
+    )
 
 
 def engine_capabilities() -> dict:
-    """What each engine can do with voices — drives the UI picker (VB-4)."""
-    from .tts.kokoro import kokoro_presets
-    pocket_pre = _pocket_predefined_voices()
-    return {
-        "junco": {"label": "Junco (fast, default)", "clone": False,
-                  "presets": ["junco"], "note": "One fixed voice."},
-        "pocket": {"label": "Pocket (quality)", "clone": True,
-                   "presets": pocket_pre,
-                   "note": ("Predefined voices need gated HF access (HF_TOKEN)."
-                            if pocket_pre else "Bundle not downloaded — use a voice profile (clone) or download the bundle.")},
-        "kokoro": {"label": "Kokoro (presets)", "clone": False,
-                   "presets": kokoro_presets()},
-        "system": {"label": "Browser/system voice", "clone": False, "presets": ["default"]},
-    }
+    """Backward-compatible accessor: catalog engines dict."""
+    return _voice_catalog()["engines"]
 
 
 def wav_bytes(pcm: np.ndarray, sr: int) -> bytes:
@@ -146,6 +148,16 @@ def _config_from(session: dict, overrides: dict) -> CleanerConfig:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="TTS-DOC-reader")
+    # Localhost-only CORS so a separately-served frontend (e.g. a React/Vite
+    # dev server on another localhost port) can link against this API.
+    # No credentials/cookies are used; remote origins are never allowed.
+    from fastapi.middleware.cors import CORSMiddleware
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+    )
 
     @app.get("/")
     def index():
@@ -154,22 +166,14 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     def health():
         import shutil
-        pocket = (Path.home() / ".cache" / "tts-doc-reader" / "pocket-tts-onnx/onnx/english_2026-04").exists()
-        return {"ok": True, "engines": {
-            "junco": {"label": "Junco (lite)", "available": _can_import("flockspeech")},
-            "pocket": {"label": "Pocket TTS ONNX INT8 (quality)",
-                       "available": pocket,
-                       "note": "predefined voices need gated kyutai/pocket-tts access (HF_TOKEN) or POCKET_VOICE_WAV" if pocket else "bundle not downloaded"},
-            "kokoro": {"label": "Kokoro-82M ONNX (optional)", "available": _can_import("kokoro_onnx")},
-            "system": {"label": "System/browser TTS", "available": True},
-        }, "espeak_ng": shutil.which("espeak-ng") is not None}
+        return {"ok": True, "engines": _voice_catalog()["engines"],
+                "espeak_ng": shutil.which("espeak-ng") is not None}
 
-    def _can_import(name):
-        try:
-            __import__(name)
-            return True
-        except Exception:
-            return False
+    @app.get("/api/engines")
+    def engines():
+        """Engine + voice catalog for clients building a voice picker."""
+        catalog = _voice_catalog()
+        return {"engines": catalog["engines"], "profiles": catalog["profiles"]}
 
     @app.post("/api/open-path")
     def open_path(req: OpenPathReq):
@@ -227,8 +231,7 @@ def create_app() -> FastAPI:
     # ---- voice profiles (VB-1) ----
     @app.get("/api/voices")
     def voices_list():
-        return {"profiles": [p.to_dict() for p in list_profiles()],
-                "engines": engine_capabilities()}
+        return _voice_catalog()
 
     @app.post("/api/voices")
     async def voices_create(file: UploadFile = File(...), name: str = Form(...),

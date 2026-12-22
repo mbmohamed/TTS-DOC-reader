@@ -52,6 +52,12 @@ def kokoro_cache_dir() -> Path:
     return Path.home() / ".cache" / "tts-doc-reader" / "kokoro"
 
 
+def kokoro_files_available() -> bool:
+    """True when model + voices files are present (no model load)."""
+    return _find(MODEL_FILENAMES, "KOKORO_MODEL") is not None and \
+        _find((VOICES_FILENAME,), "KOKORO_VOICES") is not None
+
+
 def _find(names: tuple[str, ...], env: str) -> Path | None:
     if os.environ.get(env):
         return Path(os.environ[env])
