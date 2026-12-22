@@ -142,6 +142,31 @@ option. Reproduce with `scripts/bakeoff.py --engines junco,pocket --wer`
   restore controls. *Conservative failure is intentional:* a stray header
   you can restore is better than a silently missing sentence.
 
+## Frontend (React, `feature/react-ui` branch)
+
+A React + Vite + Tailwind + Radix PWA lives in `frontend/` (design adapted
+from the author's `readaloud-web` template), wired to this backend:
+
+```bash
+# terminal 1: backend
+.venv/bin/python -m tts_doc_reader serve --port 8765
+# terminal 2: frontend dev server (proxies /api and /ws to the backend)
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+Production build served by FastAPI at `/app` (built-in UI remains at `/`
+until the React UI is approved to replace it):
+
+```bash
+cd frontend && VITE_BASE=/app/ npm run build
+.venv/bin/python -m tts_doc_reader serve   # http://127.0.0.1:8765/app/
+```
+
+Frontend layers mirror the backend: `src/api/` (typed client for
+`docs/API.md`), `src/platform/` (WebSocket player adapter, WAV utils,
+Dexie storage), `src/store.ts` (zustand application state), `src/core/`
+(i18n), screens in `src/screens.tsx` + transport chrome in `src/Layout.tsx`.
+
 ## Tests
 
 ```bash
