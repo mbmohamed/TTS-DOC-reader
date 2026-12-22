@@ -122,9 +122,9 @@ def cmd_serve(args) -> int:
     logging.basicConfig(level=os.environ.get("TTS_LOG_LEVEL", "INFO"),
                         format="%(levelname)s %(name)s: %(message)s")
     import uvicorn
-    from .app import create_app
+    from .main import build_app
     print(f"TTS-DOC-reader on http://127.0.0.1:{args.port} (Ctrl+C to stop)")
-    uvicorn.run(create_app(), host="127.0.0.1", port=args.port)
+    uvicorn.run(build_app(), host="127.0.0.1", port=args.port)
     return 0
 
 

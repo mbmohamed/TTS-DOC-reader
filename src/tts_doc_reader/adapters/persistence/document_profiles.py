@@ -36,3 +36,13 @@ def load_document_profile(doc_key: str) -> dict:
 def save_document_profile(doc_key: str, profile: dict) -> None:
     (profiles_dir() / f"{doc_key}.json").write_text(
         json.dumps(profile, indent=2), encoding="utf-8")
+
+
+class JsonDocumentProfileStore:
+    """DocumentProfileStore port implementation (JSON files)."""
+
+    def load(self, doc_key: str) -> dict:
+        return load_document_profile(doc_key)
+
+    def persist(self, doc_key: str, profile: dict) -> None:
+        save_document_profile(doc_key, profile)

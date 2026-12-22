@@ -92,23 +92,31 @@ Extractor ──> Cleaner ──> Normalizer ──> Segmenter ──> TTS engin
 
 ### 3.1 Architecture rules (hexagonal / SOLID — user requirement, 2026-12-21)
 
+Implemented layout (refactored on `feature/hexagonal-refactor`, commits
+`3f41103`…​stage D — `app.py` was a 676-line god-module; now an 8-line shim):
+
 - **Domain core** (no framework imports): `blocks.py`, `cleaner/`,
   `normalizer.py`, `segmenter.py`, voice profile model/validation in
-  `voices.py`.
-- **Application services** (`application/`): orchestration + business rules
-  (e.g. `voice_resolution.resolve_voice`). Depend only on ports (protocols /
-  lookup callables), never on FastAPI/filesystem directly.
-- **Ports:** `tts.base.TtsEngine`, `extractors.base.Extractor`, profile
-  lookup callable in voice resolution, engine/player callback interfaces.
-- **Driven adapters** (implement ports): `extractors/*`, `tts/*` engines,
-  JSON file storage in `voices.py` (swap to SQLite behind the same functions
-  if ever needed).
-- **Driving adapters** (thin): `app.py` (FastAPI controllers only — parse,
-  call services, serialize), `cli.py`, `static/index.html`.
-- New features: put rules in domain/application first, adapters second;
-  `app.py` must not grow business logic. Existing modules already map onto
-  these layers; migrate incrementally when touching an area (no big-bang
-  rewrite). One responsibility per module; depend on abstractions (SOLID).
+  `voice_profile.py` (`voices.py` is a compat facade over the store).
+- **Application services** (`application/`): `sessions.py` (SessionStore +
+  config assembly), `playback.py` (PlaybackService behind a `PlaybackSink`
+  port), `preview.py` (PreviewService behind an engine-factory port),
+  `voice_resolution.py`, `voice_catalog.py` (pure). Depend only on ports
+  (protocols / lookup callables / injected factories), never FastAPI.
+- **Ports:** `tts.base.TtsEngine`, `extractors.base.Extractor`,
+  `application.playback.PlaybackSink`, `DocumentProfileStore` protocol in
+  `application/sessions.py`, profile-lookup callable in voice resolution.
+- **Driven adapters:** `extractors/*`, `tts/*` engines,
+  `adapters/persistence/` (`document_profiles.py`, `voice_store.py` —
+  JSON stores behind the ports; swap to SQLite without touching services).
+- **Driving adapters** (thin): `adapters/http/` (`app.py` controllers +
+  WebSocket handler, `schemas.py` HTTP DTOs, `wav.py` framing,
+  `websocket.py` sink), `cli.py`, `static/index.html`, React `frontend/`.
+- **Composition root:** `main.py` (`build_app()` wires every adapter to
+  every service). `tts_doc_reader/app.py` is only a shim re-exporting
+  `create_app` for backward compatibility — **no logic may go back there.**
+- New features: rules in domain/application first, adapters second; one
+  responsibility per module; depend on abstractions (SOLID).
 
 ## 4. Applied work log (append-only)
 
