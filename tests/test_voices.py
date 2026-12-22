@@ -76,6 +76,9 @@ def test_api_flow(store):
     assert "junco" in r.json()["engines"] and "pocket" in r.json()["engines"]
     r = client.get(f"/api/voices/{pid}/export")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    r = client.get(f"/api/voices/{pid}/sample")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+    assert r.content[:4] == b"RIFF"
     r = client.post("/api/voices", files={"file": ("x.wav", b"junk", "audio/wav")}, data={"name": "Bad"})
     assert r.status_code == 400
     r = client.delete(f"/api/voices/{pid}")

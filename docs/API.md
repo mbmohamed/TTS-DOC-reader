@@ -46,6 +46,7 @@ User voice samples only (never synthesized book audio). WAV, 3–30 s,
 |---|---|---|
 | `POST /api/voices` | multipart: `file` (.wav), `name`, `description?` | `{profile}` |
 | `GET /api/voices/{id}` | — | `{profile}` |
+| `GET /api/voices/{id}/sample` | — | the sample WAV (`audio/wav`, user recording) for preview |
 | `DELETE /api/voices/{id}` | — | `{ok:true}` |
 | `GET /api/voices/{id}/export` | — | ZIP (`profile.json` + `sample.wav`) attachment |
 | `POST /api/voices/import` | multipart `file` (ZIP from export) | `{profile}` (new id) |

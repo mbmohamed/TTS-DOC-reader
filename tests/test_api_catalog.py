@@ -51,6 +51,18 @@ def test_cors_allows_localhost_frontend(client):
     assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
 
 
+def test_frontend_build_served_at_app(client):
+    import pytest
+    from pathlib import Path
+    dist = Path(__file__).resolve().parents[1] / "frontend" / "dist" / "index.html"
+    if not dist.exists():
+        pytest.skip("frontend/dist not built (gitignored)")
+    r = client.get("/app/")
+    assert r.status_code == 200 and 'id="root"' in r.text
+    r = client.get("/app/reader")  # SPA fallback for client routes
+    assert r.status_code == 200 and 'id="root"' in r.text
+
+
 def test_cors_blocks_remote_origin(client):
     r = client.options("/api/health", headers={
         "Origin": "https://evil.example.com",

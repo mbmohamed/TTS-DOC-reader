@@ -267,6 +267,17 @@ def create_app() -> FastAPI:
             return JSONResponse({"error": str(exc)}, status_code=404)
         return {"ok": True}
 
+    @app.get("/api/voices/{profile_id}/sample")
+    def voices_sample(profile_id: str):
+        """The profile's (user-supplied) sample recording, for preview playback."""
+        try:
+            profile = get_profile(profile_id)
+        except VoiceValidationError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        if not profile.sample_path.exists():
+            return JSONResponse({"error": "Sample audio missing for this profile."}, status_code=404)
+        return FileResponse(profile.sample_path, media_type="audio/wav")
+
     @app.get("/api/voices/{profile_id}/export")
     def voices_export(profile_id: str):
         try:
@@ -372,6 +383,29 @@ def create_app() -> FastAPI:
             await websocket.close()
         except Exception:
             pass
+
+    # Serve the built React frontend (frontend/dist) at /app when present.
+    # The built-in single-file UI stays at / until the React UI is approved
+    # to replace it. Build with: cd frontend && VITE_BASE=/app/ npm run build
+    dist_dir = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if dist_dir.exists():
+        from fastapi.staticfiles import StaticFiles
+
+        assets_dir = dist_dir / "assets"
+        if assets_dir.exists():
+            app.mount("/app/assets", StaticFiles(directory=assets_dir), name="frontend-assets")
+
+        @app.get("/app/icon.svg")
+        def frontend_icon():
+            icon = dist_dir / "icon.svg"
+            if icon.exists():
+                return FileResponse(icon, media_type="image/svg+xml")
+            return JSONResponse({"error": "not found"}, status_code=404)
+
+        @app.get("/app")
+        @app.get("/app/{path:path}")
+        def frontend_spa(path: str = ""):
+            return FileResponse(dist_dir / "index.html")
 
     return app
 
