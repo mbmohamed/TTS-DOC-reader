@@ -125,6 +125,27 @@ class ProfileReq(BaseModel):
     pattern: str = ""
 
 
+class PreviewReq(BaseModel):
+    engine: str
+    voice: str = ""
+    text: str = ""
+
+
+_PREVIEW_ENGINES: dict = {}
+_PREVIEW_LOCK = threading.Lock()
+
+
+def _preview_engine(engine_id: str):
+    """Shared, lazily-loaded engines for one-shot voice previews."""
+    with _PREVIEW_LOCK:
+        engine = _PREVIEW_ENGINES.get(engine_id)
+        if engine is None:
+            engine = get_engine(engine_id)
+            engine.load({})
+            _PREVIEW_ENGINES[engine_id] = engine
+        return engine
+
+
 def _make_session(source, name: str) -> dict:
     sid = uuid.uuid4().hex[:12]
     pipe = DocumentPipeline(source, filename=name)
@@ -242,6 +263,48 @@ def create_app() -> FastAPI:
         except VoiceValidationError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return {"profile": profile.to_dict()}
+
+    @app.post("/api/voices/preview")
+    def voices_preview(req: PreviewReq):
+        """Synthesize a short preview line with the requested engine/voice.
+
+        Audio is generated in memory and returned as WAV bytes — never saved.
+        Pocket predefined presets surface their gated-repo requirement as a
+        503 instead of silently substituting another voice."""
+        engine_id = (req.engine or "").strip()
+        if engine_id not in ("junco", "pocket", "kokoro", "fake"):
+            return JSONResponse(
+                {"error": f"Preview not available for engine '{engine_id}' "
+                          "(system voices preview in the reader)."}, status_code=400)
+        text = (req.text or "Hello. This is a preview of the voice you selected.").strip()[:300]
+        if not text:
+            return JSONResponse({"error": "Preview text is empty."}, status_code=400)
+
+        def _lookup(pid):
+            try:
+                return get_profile(pid)
+            except Exception:
+                return None
+
+        effective = resolve_voice(engine_id=engine_id, requested=req.voice, profile_lookup=_lookup)
+        try:
+            engine = _preview_engine(engine_id)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=503)
+        warnings = list(getattr(engine, "load_warnings", []) or [])
+        if engine_id == "pocket" and warnings and not effective.is_clone_sample:
+            return JSONResponse({"error": warnings[0]}, status_code=503)
+        if engine_id == "pocket" and effective.is_clone_sample and effective.voice_arg:
+            engine.prime_voice(effective.voice_arg)
+        try:
+            pieces = list(engine.synthesize_iter(text, voice=effective.voice_arg, speed=1.0))
+        except Exception as exc:
+            return JSONResponse({"error": f"Preview failed: {str(exc)[:300]}"}, status_code=503)
+        pcm = np.concatenate(pieces) if pieces else np.empty(0, dtype=np.float32)
+        if pcm.size == 0:
+            return JSONResponse({"error": "Preview produced no audio."}, status_code=503)
+        pcm = normalize_loudness(resample_linear(pcm, engine.sample_rate, 44100))
+        return Response(content=wav_bytes(pcm, 44100), media_type="audio/wav")
 
     @app.post("/api/voices/import")
     async def voices_import(file: UploadFile = File(...)):
@@ -409,6 +472,16 @@ def create_app() -> FastAPI:
         @app.get("/app")
         @app.get("/app/{path:path}")
         def frontend_spa(path: str = ""):
+            # Real build files (manifest, service worker, icons…) are served
+            # as-is; only client-side routes fall back to index.html.
+            if path:
+                candidate = (dist_dir / path).resolve()
+                try:
+                    candidate.relative_to(dist_dir.resolve())
+                except ValueError:
+                    candidate = None
+                if candidate is not None and candidate.is_file():
+                    return FileResponse(candidate)
             return FileResponse(dist_dir / "index.html")
 
     return app

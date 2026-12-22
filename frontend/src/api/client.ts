@@ -68,6 +68,22 @@ export const api = {
     const fd = new FormData(); fd.append('file', file);
     return request('/api/voices/import', { method: 'POST', body: fd });
   },
+  async previewVoice(engine: string, voice: string, text = ''): Promise<Blob> {
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}/api/voices/preview`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine, voice, text }),
+      });
+    } catch {
+      throw new ApiError(0, 'Cannot reach the reader backend. Is the server running on port 8765?');
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({} as Record<string, unknown>));
+      throw new ApiError(res.status, String((data as { error?: string }).error ?? `Preview failed (${res.status})`));
+    }
+    return res.blob();
+  },
   voiceSampleUrl(id: string): string { return `${BASE}/api/voices/${id}/sample`; },
   voiceExportUrl(id: string): string { return `${BASE}/api/voices/${id}/export`; },
 };

@@ -51,6 +51,15 @@ def test_cors_allows_localhost_frontend(client):
     assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
 
 
+def test_voice_preview_endpoint(client):
+    r = client.post("/api/voices/preview", json={"engine": "fake", "voice": ""})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "audio/wav"
+    assert r.content[:4] == b"RIFF"
+    r = client.post("/api/voices/preview", json={"engine": "nope", "voice": ""})
+    assert r.status_code == 400
+
+
 def test_frontend_build_served_at_app(client):
     import pytest
     from pathlib import Path
@@ -61,6 +70,10 @@ def test_frontend_build_served_at_app(client):
     assert r.status_code == 200 and 'id="root"' in r.text
     r = client.get("/app/reader")  # SPA fallback for client routes
     assert r.status_code == 200 and 'id="root"' in r.text
+    manifest = Path(__file__).resolve().parents[1] / "frontend" / "dist" / "manifest.webmanifest"
+    if manifest.exists():  # real files must not be masked by the SPA fallback
+        r = client.get("/app/manifest.webmanifest")
+        assert r.status_code == 200 and 'id="root"' not in r.text
 
 
 def test_cors_blocks_remote_origin(client):

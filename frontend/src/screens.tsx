@@ -1,11 +1,11 @@
 import { t } from './i18n';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import * as Toggle from '@radix-ui/react-toggle';
 import * as Select from '@radix-ui/react-select';
 import { useStore, type SkipSettings } from './store';
-import { api } from './api/client';
+import { api, ApiError } from './api/client';
 import { audioToWav24k } from './platform/wav';
 import { Button, Card, Modal } from './ui';
 import type { EngineId } from './api/types';
@@ -134,9 +134,69 @@ export function Voices() {
   const s = useStore(), [q, setQ] = useState(''), [sort, setSort] = useState('newest');
   const profiles = (s.catalog?.profiles ?? []).filter(v => v.name.toLowerCase().includes(q.toLowerCase()));
   const sorted = [...profiles].sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : b.created_at.localeCompare(a.created_at));
+  // Single-audio controller: exactly one preview plays at a time; pressing
+  // play again (or another preview) stops the current one first — samples
+  // can never overlap.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const stopAudio = () => {
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    if (objectUrlRef.current) { URL.revokeObjectURL(objectUrlRef.current); objectUrlRef.current = null; }
+    setPlayingKey(null); setLoadingKey(null);
+  };
+  useEffect(() => () => {
+    if (audioRef.current) audioRef.current.pause();
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+  }, []);
   const playSample = (id: string) => {
+    const key = `profile:${id}`;
+    if (playingKey === key) { stopAudio(); return; }
+    stopAudio();
     const a = new Audio(api.voiceSampleUrl(id));
-    a.play().catch(() => s.set({ toast: 'The sample could not play.' }));
+    audioRef.current = a;
+    setPlayingKey(key);
+    a.onended = () => { if (audioRef.current === a) { audioRef.current = null; setPlayingKey(null); } };
+    a.play().catch(() => {
+      if (audioRef.current === a) { audioRef.current = null; setPlayingKey(null); }
+      s.set({ toast: 'The sample could not play.' });
+    });
+  };
+  const previewPreset = async (p: { engine: EngineId; voice: string }) => {
+    const key = `preset:${p.engine}:${p.voice}`;
+    if (playingKey === key || loadingKey === key) { stopAudio(); return; }
+    stopAudio();
+    if (p.engine === 'system') {
+      const u = new SpeechSynthesisUtterance('Hello. This is a preview of the selected voice.');
+      const match = speechSynthesis.getVoices().find(v => v.name === p.voice);
+      if (match) u.voice = match;
+      setPlayingKey(key);
+      u.onend = () => setPlayingKey(prev => (prev === key ? null : prev));
+      u.onerror = () => setPlayingKey(prev => (prev === key ? null : prev));
+      speechSynthesis.speak(u);
+      return;
+    }
+    setLoadingKey(key);
+    try {
+      const blob = await api.previewVoice(p.engine, p.voice);
+      const url = URL.createObjectURL(blob);
+      objectUrlRef.current = url;
+      const a = new Audio(url);
+      audioRef.current = a;
+      setPlayingKey(key);
+      a.onended = () => {
+        URL.revokeObjectURL(url);
+        if (objectUrlRef.current === url) objectUrlRef.current = null;
+        if (audioRef.current === a) { audioRef.current = null; setPlayingKey(null); }
+      };
+      await a.play();
+    } catch (e) {
+      s.set({ toast: e instanceof ApiError ? e.message : 'Preview failed.' });
+    } finally {
+      setLoadingKey(prev => (prev === key ? null : prev));
+    }
   };
   const presets = Object.entries(s.catalog?.engines ?? {})
     .flatMap(([engineId, info]) => info.presets
@@ -166,7 +226,7 @@ export function Voices() {
             {s.engine === 'pocket' && s.voice === v.id && <p className="mb-2 bg-green px-2 text-beige">✓ {t('Active')}</p>}
             <p className="font-mono text-sm">{v.duration_seconds.toFixed(1)} s · {v.source}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button onClick={() => playSample(v.id)}>{t('Play sample')}</Button>
+              <Button onClick={() => playSample(v.id)}>{playingKey === `profile:${v.id}` ? '⏹ ' + t('Stop') : t('Play sample')}</Button>
               <Button kind="secondary" onClick={() => s.setEngineVoice('pocket', v.id)}>{t('Set active')}</Button>
               <a className="inline-flex min-h-11 items-center border-[3px] border-ink bg-paper px-4 font-extrabold shadow-hard"
                 href={api.voiceExportUrl(v.id)}>{t('Export')}</a>
@@ -184,10 +244,18 @@ export function Voices() {
           <Card key={`${p.engine}:${p.voice}`} className="sm:w-72">
             <h2 className="text-xl font-black">{p.label}</h2>
             <p className="font-mono text-sm">{p.group}{p.available ? '' : ' — ' + t('not installed')}</p>
-            <Button className="mt-2" kind={s.engine === p.engine && s.voice === p.voice ? 'secondary' : 'ghost'}
-              disabled={!p.available} onClick={() => s.setEngineVoice(p.engine, p.voice)}>
-              {s.engine === p.engine && s.voice === p.voice ? '✓ ' : ''}{t('Set active')}
-            </Button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button kind={s.engine === p.engine && s.voice === p.voice ? 'secondary' : 'ghost'}
+                disabled={!p.available} onClick={() => s.setEngineVoice(p.engine, p.voice)}>
+                {s.engine === p.engine && s.voice === p.voice ? '✓ ' : ''}{t('Set active')}
+              </Button>
+              <Button disabled={!p.available}
+                onClick={() => void previewPreset(p)}>
+                {loadingKey === `preset:${p.engine}:${p.voice}` ? t('Loading…')
+                  : playingKey === `preset:${p.engine}:${p.voice}` ? '⏹ ' + t('Stop')
+                  : '▶ ' + t('Preview')}
+              </Button>
+            </div>
           </Card>
         ))}
       </div>
