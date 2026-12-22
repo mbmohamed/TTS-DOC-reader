@@ -7,15 +7,12 @@ is ever written to disk (see tests/test_no_audio_files.py).
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import io
 import json
 import os
 import re
 import threading
 import time
 import uuid
-import wave
 from pathlib import Path
 
 import logging
@@ -23,8 +20,12 @@ import logging
 import numpy as np
 from fastapi import FastAPI, File, Form, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
 
+from .adapters.http.schemas import OpenPathReq, PreviewReq, ProcessReq, ProfileReq
+from .adapters.http.wav import wav_bytes
+from .adapters.persistence.document_profiles import (doc_key_for,
+                                                     load_document_profile,
+                                                     save_document_profile)
 from .blocks import Chunk
 from .cleaner import CleanerConfig, load_config
 from .pipeline import DocumentPipeline, ProcessedDoc
@@ -39,31 +40,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 SESSIONS: dict[str, dict] = {}
 
 
-def profiles_dir() -> Path:
-    env = os.environ.get("TTS_DOC_READER_PROFILES")
-    p = Path(env) if env else Path.home() / ".local" / "share" / "tts-doc-reader" / "profiles"
-    p.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def _doc_key(session: dict) -> str:
-    raw = session.get("doc_key") or session.get("name", "doc")
-    return hashlib.sha256(raw.encode()).hexdigest()[:16]
-
-
-def load_profile(session: dict) -> dict:
-    f = profiles_dir() / f"{_doc_key(session)}.json"
-    if f.exists():
-        try:
-            return json.loads(f.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {"restored_fingerprints": [], "always_skip_patterns": []}
-
-
-def save_profile(session: dict, profile: dict):
-    (profiles_dir() / f"{_doc_key(session)}.json").write_text(
-        json.dumps(profile, indent=2), encoding="utf-8")
+def _session_doc_key(session: dict) -> str:
+    return doc_key_for(session.get("doc_key") or session.get("name", "doc"))
 
 
 def _can_import(name: str) -> bool:
@@ -98,39 +76,6 @@ def engine_capabilities() -> dict:
     return _voice_catalog()["engines"]
 
 
-def wav_bytes(pcm: np.ndarray, sr: int) -> bytes:
-    buf = io.BytesIO()
-    ints = np.clip(pcm * 32767, -32768, 32767).astype(np.int16)
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(ints.tobytes())
-    return buf.getvalue()
-
-
-class OpenPathReq(BaseModel):
-    path: str
-
-
-class ProcessReq(BaseModel):
-    session_id: str
-    config: dict = {}
-    read_title_and_author: bool = False
-
-
-class ProfileReq(BaseModel):
-    session_id: str
-    fingerprint: str = ""
-    pattern: str = ""
-
-
-class PreviewReq(BaseModel):
-    engine: str
-    voice: str = ""
-    text: str = ""
-
-
 _PREVIEW_ENGINES: dict = {}
 _PREVIEW_LOCK = threading.Lock()
 
@@ -158,7 +103,7 @@ def _make_session(source, name: str) -> dict:
 
 def _config_from(session: dict, overrides: dict) -> CleanerConfig:
     cfg = load_config()
-    profile = load_profile(session)
+    profile = load_document_profile(_session_doc_key(session))
     cfg.restored_fingerprints = set(profile.get("restored_fingerprints", []))
     cfg.extra_full_line_patterns = list(profile.get("always_skip_patterns", []))
     for k, v in (overrides or {}).items():
@@ -227,10 +172,10 @@ def create_app() -> FastAPI:
         s = SESSIONS.get(req.session_id)
         if not s:
             return JSONResponse({"error": "unknown session"}, status_code=404)
-        prof = load_profile(s)
+        prof = load_document_profile(_session_doc_key(s))
         if req.fingerprint and req.fingerprint not in prof["restored_fingerprints"]:
             prof["restored_fingerprints"].append(req.fingerprint)
-        save_profile(s, prof)
+        save_document_profile(_session_doc_key(s), prof)
         return {"ok": True, "profile": prof}
 
     @app.post("/api/profile/always-skip")
@@ -238,7 +183,7 @@ def create_app() -> FastAPI:
         s = SESSIONS.get(req.session_id)
         if not s:
             return JSONResponse({"error": "unknown session"}, status_code=404)
-        prof = load_profile(s)
+        prof = load_document_profile(_session_doc_key(s))
         pat = req.pattern
         try:
             re.compile(pat)
@@ -246,7 +191,7 @@ def create_app() -> FastAPI:
             pat = re.escape(pat)
         if pat and pat not in prof["always_skip_patterns"]:
             prof["always_skip_patterns"].append(pat)
-        save_profile(s, prof)
+        save_document_profile(_session_doc_key(s), prof)
         return {"ok": True, "profile": prof}
 
     # ---- voice profiles (VB-1) ----
