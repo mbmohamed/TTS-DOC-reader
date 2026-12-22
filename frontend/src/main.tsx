@@ -15,6 +15,6 @@ import tokens from './tokens.json';
 Object.entries(tokens).forEach(([k, v]) => document.documentElement.style.setProperty('--' + k, v));
 import Layout from './Layout';
 import { Library, Reader, Voices, Sampler, Settings } from './screens';
-createRoot(document.getElementById('root')!).render(<Provider><BrowserRouter><Routes><Route element={<Layout />}>
+createRoot(document.getElementById('root')!).render(<Provider><BrowserRouter basename={import.meta.env.BASE_URL}><Routes><Route element={<Layout />}>
   <Route index element={<Library />} /><Route path="reader" element={<Reader />} /><Route path="voices" element={<Voices />} />
   <Route path="sampler" element={<Sampler />} /><Route path="settings" element={<Settings />} /></Route></Routes></BrowserRouter></Provider>);
