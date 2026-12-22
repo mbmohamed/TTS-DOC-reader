@@ -29,7 +29,9 @@ from .adapters.persistence.document_profiles import (doc_key_for,
 from .blocks import Chunk
 from .cleaner import CleanerConfig, load_config
 from .pipeline import DocumentPipeline, ProcessedDoc
-from .player import apply_speed, normalize_loudness, resample_linear
+from .adapters.http.websocket import WebSocketSink
+from .application.playback import PlaybackService
+from .application.preview import PreviewError, PreviewService
 from .application.voice_resolution import resolve_voice
 from .tts import EngineUnavailable, get_engine, resolve_engine
 from .voices import (VoiceValidationError, create_profile, delete_profile,
@@ -76,21 +78,6 @@ def engine_capabilities() -> dict:
     return _voice_catalog()["engines"]
 
 
-_PREVIEW_ENGINES: dict = {}
-_PREVIEW_LOCK = threading.Lock()
-
-
-def _preview_engine(engine_id: str):
-    """Shared, lazily-loaded engines for one-shot voice previews."""
-    with _PREVIEW_LOCK:
-        engine = _PREVIEW_ENGINES.get(engine_id)
-        if engine is None:
-            engine = get_engine(engine_id)
-            engine.load({})
-            _PREVIEW_ENGINES[engine_id] = engine
-        return engine
-
-
 def _make_session(source, name: str) -> dict:
     sid = uuid.uuid4().hex[:12]
     pipe = DocumentPipeline(source, filename=name)
@@ -114,6 +101,8 @@ def _config_from(session: dict, overrides: dict) -> CleanerConfig:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="TTS-DOC-reader")
+    preview_service = PreviewService(get_engine)
+    playback_service = PlaybackService(wav_bytes)
     # Localhost-only CORS so a separately-served frontend (e.g. a React/Vite
     # dev server on another localhost port) can link against this API.
     # No credentials/cookies are used; remote origins are never allowed.
@@ -211,45 +200,20 @@ def create_app() -> FastAPI:
 
     @app.post("/api/voices/preview")
     def voices_preview(req: PreviewReq):
-        """Synthesize a short preview line with the requested engine/voice.
-
-        Audio is generated in memory and returned as WAV bytes — never saved.
-        Pocket predefined presets surface their gated-repo requirement as a
-        503 instead of silently substituting another voice."""
-        engine_id = (req.engine or "").strip()
-        if engine_id not in ("junco", "pocket", "kokoro", "fake"):
-            return JSONResponse(
-                {"error": f"Preview not available for engine '{engine_id}' "
-                          "(system voices preview in the reader)."}, status_code=400)
-        text = (req.text or "Hello. This is a preview of the voice you selected.").strip()[:300]
-        if not text:
-            return JSONResponse({"error": "Preview text is empty."}, status_code=400)
-
+        """Delegate to the preview application service; frame PCM as WAV."""
         def _lookup(pid):
             try:
                 return get_profile(pid)
             except Exception:
                 return None
 
-        effective = resolve_voice(engine_id=engine_id, requested=req.voice, profile_lookup=_lookup)
         try:
-            engine = _preview_engine(engine_id)
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=503)
-        warnings = list(getattr(engine, "load_warnings", []) or [])
-        if engine_id == "pocket" and warnings and not effective.is_clone_sample:
-            return JSONResponse({"error": warnings[0]}, status_code=503)
-        if engine_id == "pocket" and effective.is_clone_sample and effective.voice_arg:
-            engine.prime_voice(effective.voice_arg)
-        try:
-            pieces = list(engine.synthesize_iter(text, voice=effective.voice_arg, speed=1.0))
-        except Exception as exc:
-            return JSONResponse({"error": f"Preview failed: {str(exc)[:300]}"}, status_code=503)
-        pcm = np.concatenate(pieces) if pieces else np.empty(0, dtype=np.float32)
-        if pcm.size == 0:
-            return JSONResponse({"error": "Preview produced no audio."}, status_code=503)
-        pcm = normalize_loudness(resample_linear(pcm, engine.sample_rate, 44100))
-        return Response(content=wav_bytes(pcm, 44100), media_type="audio/wav")
+            pcm, sr = preview_service.synthesize_preview(
+                engine_id=req.engine, requested_voice=req.voice, text=req.text,
+                profile_lookup=_lookup)
+        except PreviewError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        return Response(content=wav_bytes(pcm, sr), media_type="audio/wav")
 
     @app.post("/api/voices/import")
     async def voices_import(file: UploadFile = File(...)):
@@ -376,15 +340,16 @@ def create_app() -> FastAPI:
                                         "events": events, "total_chunks": len(chunks),
                                         "voice_profiles": [p.to_dict() for p in list_profiles()],
                                         "voices": getattr(engine, "voices", []) if engine else ["default"]})
+            sink = WebSocketSink(websocket)
             if engine_id == "system":
-                result = await _play_system(websocket, chunks, current_start, control_q)
+                result = await playback_service.play_system(sink, chunks, current_start, control_q)
             else:
                 # Prime cloned voices off the event loop so one-time voice
                 # encoding cost doesn't pollute first-chunk RTF timing.
                 if engine_id == "pocket" and effective.is_clone_sample and effective.voice_arg:
                     await asyncio.to_thread(engine.prime_voice, effective.voice_arg)
-                result = await _play_audio(websocket, engine, chunks, current_start,
-                                           effective.voice_arg, speed, control_q, session)
+                result = await playback_service.play_audio(
+                    sink, engine, chunks, current_start, effective.voice_arg, speed, control_q)
             if result.get("seek") is not None:
                 current_start = result["seek"]
                 engine_id = result.get("engine", engine_id)
@@ -453,169 +418,3 @@ def _processed_dict(p: ProcessedDoc) -> dict:
     }
 
 
-async def _play_system(websocket, chunks, start, control_q):
-    i = start
-    while i < len(chunks):
-        # drain control messages without blocking long
-        while not control_q.empty():
-            msg = control_q.get_nowait()
-            if msg.get("action") == "stop":
-                return {}
-            if msg.get("action") == "seek":
-                return {"seek": int(msg.get("index", i))}
-        c = chunks[i]
-        await websocket.send_json({"type": "text_chunk", "index": c.index, "text": c.text,
-                                   "page": c.page_start, "boundary": c.boundary})
-        await asyncio.sleep(0.05)
-        i += 1
-    await websocket.send_json({"type": "done", "stats": {"chunks_played": len(chunks) - start}})
-    return {}
-
-
-async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q, session):
-    loop = asyncio.get_running_loop()
-    token_holder: dict = {}
-
-    class _Tok:
-        def __init__(self):
-            self.ev = threading.Event()
-        def cancel(self): self.ev.set()
-        @property
-        def cancelled(self): return self.ev.is_set()
-        def check(self):
-            if self.ev.is_set(): raise InterruptedError("cancelled")
-
-    token = _Tok()
-    token_holder["t"] = token
-    aq: asyncio.Queue = asyncio.Queue(maxsize=3)
-    stats = {"synth": 0.0, "audio": 0.0, "played": 0, "chunks": 0}
-    rtf_flags: list = []
-
-    def _put_poll(item) -> bool:
-        fut = asyncio.run_coroutine_threadsafe(aq.put(item), loop)
-        while not token.cancelled:
-            try:
-                fut.result(timeout=0.25)
-                return True
-            except TimeoutError:
-                continue
-            except Exception:
-                return False
-        fut.cancel()
-        return False
-
-    def _put_force(item, seconds: float = 2.0) -> bool:
-        """Put even when cancelled (end-of-stream sentinel) — bounded wait."""
-        fut = asyncio.run_coroutine_threadsafe(aq.put(item), loop)
-        deadline = time.perf_counter() + seconds
-        while time.perf_counter() < deadline:
-            try:
-                fut.result(timeout=0.25)
-                return True
-            except TimeoutError:
-                continue
-            except Exception:
-                return False
-        fut.cancel()
-        return False
-
-    def producer(from_index: int):
-        for c in chunks[from_index:]:
-            if token.cancelled:
-                break
-            t0 = time.perf_counter()
-            try:
-                accepts_speed = engine.id in ("junco", "kokoro")
-                pieces = list(engine.synthesize_iter(
-                    c.text, voice=voice, speed=speed if accepts_speed else 1.0, token=token))
-            except InterruptedError:
-                break
-            except Exception as exc:
-                _put_poll({"type": "error", "message": str(exc)})
-                break
-            dt = time.perf_counter() - t0
-            pcm = np.concatenate(pieces) if pieces else np.empty(0, dtype=np.float32)
-            pcm = resample_linear(pcm, engine.sample_rate, 44100)
-            if engine.id not in ("junco", "kokoro"):
-                pcm = apply_speed(pcm, 44100, speed)
-            pcm = normalize_loudness(pcm)
-            dur = len(pcm) / 44100
-            stats["synth"] += dt; stats["audio"] += dur; stats["chunks"] += 1
-            # Sustained-RTF gate: never switch engines on a single chunk's
-            # spike (e.g. first-chunk voice encoding). Require >=5 chunks
-            # and >=10s of audio before cumulative RTF can trigger.
-            if (engine.id != "junco" and not rtf_flags and stats["chunks"] >= 5
-                    and stats["audio"] >= 10.0 and stats["synth"] / stats["audio"] > 1.0):
-                rtf_flags.append((c.index, stats["synth"] / stats["audio"]))
-            item = {"type": "audio", "index": c.index, "text": c.text,
-                    "page": c.page_start, "boundary": c.boundary, "wav": wav_bytes(pcm, 44100)}
-            if not _put_poll(item):
-                break
-        _put_force(None)  # always sentinel: consumer must never wait forever
-
-    th = threading.Thread(target=producer, args=(start,), daemon=True)
-    th.start()
-    seek_target = None
-    outcome: dict | None = None  # explicit result for stop / RTF-switch exits
-    try:
-        while True:
-            # poll control messages between chunks (pause is client-side via
-            # AudioContext.suspend; server backpressure follows automatically)
-            while not control_q.empty():
-                msg = control_q.get_nowait()
-                if msg.get("action") == "stop":
-                    outcome = {}
-                    token.cancel()
-                    break
-                if msg.get("action") == "seek":
-                    seek_target = int(msg.get("index", start))
-                    log.info("[play] seek received -> %s", seek_target)
-                    token.cancel()
-            if outcome is not None:
-                break
-            try:
-                item = await asyncio.wait_for(aq.get(), timeout=0.2)
-            except asyncio.TimeoutError:
-                if token.cancelled:  # producer may have exited without items
-                    break
-                continue
-            if item is None:
-                break
-            if token.cancelled:
-                break
-            stats["played"] += 1
-            try:
-                if item.get("type") == "error":
-                    await websocket.send_json(item)
-                    break
-                await websocket.send_json({"type": "chunk", "index": item["index"], "text": item["text"],
-                                           "page": item["page"], "boundary": item["boundary"]})
-                await websocket.send_bytes(item["wav"])
-            except Exception:
-                outcome = {}  # client disconnected (e.g. seek via reconnect)
-                break
-            if rtf_flags and engine.id != "junco":
-                idx, rtf = rtf_flags[0]
-                try:
-                    await websocket.send_json({
-                        "type": "notice",
-                        "message": f"Slow engine (RTF {rtf:.2f} > 1.0): switching to lite Junco engine."})
-                except Exception:
-                    pass
-                outcome = {"seek": idx if idx >= 0 else start, "engine": "junco"}
-                token.cancel()
-                break
-    finally:
-        token.cancel()
-    await asyncio.to_thread(th.join, 10)  # never block the event loop on join
-    if outcome is not None:
-        return outcome
-    if seek_target is not None:
-        return {"seek": seek_target, "engine": engine.id}
-    rtf = stats["synth"] / stats["audio"] if stats["audio"] else 0.0
-    try:
-        await websocket.send_json({"type": "done", "stats": {
-            "chunks_played": stats["played"], "rtf": round(rtf, 3)}})
-    except Exception:
-        pass
-    return {}
