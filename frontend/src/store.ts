@@ -40,7 +40,7 @@ interface State {
   seek: (i: number) => void;
   setSpeed: (v: number) => void;
   setEngineVoice: (engine: EngineId, voice: string) => void;
-  createVoice: (file: File | Blob, name: string, description?: string) => Promise<boolean>;
+  createVoice: (file: File | Blob, name: string, description?: string) => Promise<{ id: string } | null>;
   deleteVoice: (id: string) => Promise<void>;
   restoreSkip: (fingerprint: string) => Promise<void>;
   alwaysSkip: (pattern: string) => Promise<void>;
@@ -188,12 +188,12 @@ export const useStore = create<State>()(persist((set, get) => ({
   createVoice: async (file, name, description = '') => {
     set({ busy: 'Registering voice…' });
     try {
-      await api.createVoice(file, name, description);
+      const { profile } = await api.createVoice(file, name, description);
       await get().loadCatalog();
       set({ toast: `Voice “${name}” registered.` });
-      return true;
+      return profile; // fresh id from the server response — never a stale catalog snapshot
     } catch (e) {
-      set({ toast: errText(e) }); return false;
+      set({ toast: errText(e) }); return null;
     } finally { set({ busy: '' }); }
   },
 

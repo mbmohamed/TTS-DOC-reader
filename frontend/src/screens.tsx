@@ -257,9 +257,9 @@ export function Sampler() {
     if (!res || !pass || !name.trim()) return;
     try {
       const wav = await audioToWav24k(res.blob);
-      const okCreated = await s.createVoice(wav, name.trim(), desc.trim());
-      if (okCreated) {
-        s.setEngineVoice('pocket', s.catalog?.profiles.at(-1)?.id ?? s.voice);
+      const profile = await s.createVoice(wav, name.trim(), desc.trim());
+      if (profile) {
+        s.setEngineVoice('pocket', profile.id);
         setRes(null); setName(''); setDesc(''); setOk(false); setDone(true);
         nav('/voices');
       }

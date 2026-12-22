@@ -371,6 +371,10 @@ def create_app() -> FastAPI:
             if engine_id == "system":
                 result = await _play_system(websocket, chunks, current_start, control_q)
             else:
+                # Prime cloned voices off the event loop so one-time voice
+                # encoding cost doesn't pollute first-chunk RTF timing.
+                if engine_id == "pocket" and effective.is_clone_sample and effective.voice_arg:
+                    await asyncio.to_thread(engine.prime_voice, effective.voice_arg)
                 result = await _play_audio(websocket, engine, chunks, current_start,
                                            effective.voice_arg, speed, control_q, session)
             if result.get("seek") is not None:
@@ -466,7 +470,7 @@ async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q,
     token = _Tok()
     token_holder["t"] = token
     aq: asyncio.Queue = asyncio.Queue(maxsize=3)
-    stats = {"synth": 0.0, "audio": 0.0, "played": 0}
+    stats = {"synth": 0.0, "audio": 0.0, "played": 0, "chunks": 0}
     rtf_flags: list = []
 
     def _put_poll(item) -> bool:
@@ -518,9 +522,13 @@ async def _play_audio(websocket, engine, chunks, start, voice, speed, control_q,
                 pcm = apply_speed(pcm, 44100, speed)
             pcm = normalize_loudness(pcm)
             dur = len(pcm) / 44100
-            stats["synth"] += dt; stats["audio"] += dur
-            if dur > 0 and dt / dur > 1.0 and engine.id != "junco":
-                rtf_flags.append((c.index, dt / dur))
+            stats["synth"] += dt; stats["audio"] += dur; stats["chunks"] += 1
+            # Sustained-RTF gate: never switch engines on a single chunk's
+            # spike (e.g. first-chunk voice encoding). Require >=5 chunks
+            # and >=10s of audio before cumulative RTF can trigger.
+            if (engine.id != "junco" and not rtf_flags and stats["chunks"] >= 5
+                    and stats["audio"] >= 10.0 and stats["synth"] / stats["audio"] > 1.0):
+                rtf_flags.append((c.index, stats["synth"] / stats["audio"]))
             item = {"type": "audio", "index": c.index, "text": c.text,
                     "page": c.page_start, "boundary": c.boundary, "wav": wav_bytes(pcm, 44100)}
             if not _put_poll(item):

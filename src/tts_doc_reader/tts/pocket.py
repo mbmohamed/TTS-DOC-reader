@@ -104,6 +104,25 @@ class PocketEngine(TtsEngine):
                 "work without it. "
                 f"Underlying error: {exc}")
 
+    def prime_voice(self, voice: str) -> None:
+        """Encode/cache a (cloned) voice ahead of playback timing.
+
+        First synthesis with a sample-path voice pays the encoder cost
+        (seconds); doing it here keeps that one-off cost out of the
+        per-chunk RTF measurement. Idempotent per voice."""
+        primed = getattr(self, "_primed_voices", None)
+        if primed is None:
+            primed = self._primed_voices = set()  # type: ignore[attr-defined]
+        if voice in primed or self._tts is None:
+            return
+        try:
+            _ = as_float32(self._tts.generate("Ready.", voice=voice))
+            primed.add(voice)
+        except Exception as exc:
+            if not hasattr(self, "load_warnings"):
+                self.load_warnings = []
+            self.load_warnings.append(f"Pocket cloned voice could not be primed: {exc}")
+
     def synthesize_iter(self, text: str, *, voice: str | None = None,
                         speed: float = 1.0, token: CancelToken | None = None) -> Iterator[np.ndarray]:
         if not hasattr(self, "_tts") or self._tts is None:

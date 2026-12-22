@@ -58,6 +58,25 @@ def test_pocket_engine_passes_sample_path_to_generate():
     assert out and len(out[0]) == 2400
 
 
+def test_pocket_prime_voice_caches_per_voice():
+    from tts_doc_reader.tts.pocket import PocketEngine
+    calls = []
+
+    class FakeTTS:
+        def generate(self, text, voice=None):
+            calls.append(voice)
+            return np.zeros(2400, dtype=np.float32)
+
+    engine = PocketEngine.__new__(PocketEngine)
+    engine._tts = FakeTTS()
+    engine.voices = ["alba"]
+    engine.load_warnings = []
+    engine.prime_voice("/x/sample.wav")
+    engine.prime_voice("/x/sample.wav")  # cached: no second encode
+    engine.prime_voice("/y/sample.wav")
+    assert calls == ["/x/sample.wav", "/y/sample.wav"]
+
+
 def test_websocket_profile_notice_for_fake_engine(tmp_path, monkeypatch, alternating_pdf):
     monkeypatch.setenv("TTS_DOC_READER_VOICES", str(tmp_path / "voices"))
     from tts_doc_reader.voices import create_profile
