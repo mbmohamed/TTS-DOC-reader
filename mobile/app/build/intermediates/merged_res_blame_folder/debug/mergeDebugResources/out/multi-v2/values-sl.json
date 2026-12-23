@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.ttsdocreader.mobile.app-mergeDebugResources-10:/values-sl/values-sl.xml",
+            "outputFile": "com.ttsdocreader.mobile.app-mergeDebugResources-11:/values-sl/values-sl.xml",
             "map": [
                 {
                     "source": "/home/mohamed/.gradle/caches/8.14.3/transforms/3c59f77c9b0d83709975ed3114fab729/transformed/core-1.15.0/res/values-sl/values-sl.xml",

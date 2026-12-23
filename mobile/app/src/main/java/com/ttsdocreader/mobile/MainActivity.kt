@@ -5,8 +5,11 @@ import android.app.Activity
 import android.os.Bundle
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.ttsdocreader.mobile.bridge.AndroidBridge
 
@@ -45,9 +48,20 @@ class MainActivity : Activity() {
                 request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
             }
         }
-        view.webViewClient = WebViewClient()
+        // Serve APK assets over a virtual HTTPS origin: plain file:// would
+        // block ES-module scripts and break storage. SPA routes are served
+        // by the hash router in the frontend, so a static handler suffices.
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+        }
         view.addJavascriptInterface(b, "AndroidBridge")
-        view.loadUrl("file:///android_asset/index.html")
+        view.loadUrl("https://appassets.androidplatform.net/assets/index.html")
         setContentView(view)
     }
 

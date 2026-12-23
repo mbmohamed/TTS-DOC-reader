@@ -37,6 +37,7 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.webkit:webkit:1.12.1")
     // PDF text extraction (pure-Java PDFBox port, fully offline)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // HTML parsing

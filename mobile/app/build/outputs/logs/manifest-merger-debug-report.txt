@@ -4,8 +4,10 @@ ADDED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml:3:1
 INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml:3:1-22:12
 INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml:3:1-22:12
 INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml:3:1-22:12
+MERGED from [androidx.webkit:webkit:1.12.1] /home/mohamed/.gradle/caches/8.14.3/transforms/e8173489337ca2ab9708f2f16ba92db2/transformed/webkit-1.12.1/AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.core:core:1.15.0] /home/mohamed/.gradle/caches/8.14.3/transforms/3c59f77c9b0d83709975ed3114fab729/transformed/core-1.15.0/AndroidManifest.xml:17:1-30:12
 MERGED from [androidx.core:core-ktx:1.15.0] /home/mohamed/.gradle/caches/8.14.3/transforms/2ca507d8da3814680e789cb592c6e39b/transformed/core-ktx-1.15.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/mohamed/.gradle/caches/8.14.3/transforms/c19e95c3d4a07ddaf5b58ec4a67678dd/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.interpolator:interpolator:1.0.0] /home/mohamed/.gradle/caches/8.14.3/transforms/42aaf3bfbd3786c06e03d52f60735f55/transformed/interpolator-1.0.0/AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.lifecycle:lifecycle-runtime:2.6.2] /home/mohamed/.gradle/caches/8.14.3/transforms/a90d33cc4cbfaf9b0976c20481aa2136/transformed/lifecycle-runtime-2.6.2/AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.profileinstaller:profileinstaller:1.3.0] /home/mohamed/.gradle/caches/8.14.3/transforms/3f8d7d1374ad85de81c8ccb7c3479213/transformed/profileinstaller-1.3.0/AndroidManifest.xml:17:1-55:12
@@ -13,7 +15,6 @@ MERGED from [androidx.startup:startup-runtime:1.1.1] /home/mohamed/.gradle/cache
 MERGED from [androidx.tracing:tracing:1.2.0] /home/mohamed/.gradle/caches/8.14.3/transforms/59119a0c246d6af2da46622559ba5043/transformed/tracing-1.2.0/AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/mohamed/.gradle/caches/8.14.3/transforms/a371bde5b9ef8a6c5c1315884f73a4a5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:17:1-27:12
 MERGED from [androidx.arch.core:core-runtime:2.2.0] /home/mohamed/.gradle/caches/8.14.3/transforms/d1be3efbf29f22d9893ab8a637e3a194/transformed/core-runtime-2.2.0/AndroidManifest.xml:17:1-22:12
-MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/mohamed/.gradle/caches/8.14.3/transforms/c19e95c3d4a07ddaf5b58ec4a67678dd/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:2:1-7:12
 MERGED from [com.tom-roush:pdfbox-android:2.0.27.0] /home/mohamed/.gradle/caches/8.14.3/transforms/db449f45b4b72cebd59306603e2620db/transformed/pdfbox-android-2.0.27.0/AndroidManifest.xml:2:1-9:12
 	package
 		INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml
@@ -74,10 +75,14 @@ uses-sdk
 INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
 INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml
 INJECTED from /mnt/data2/TTS-DOC-reader/mobile/app/src/main/AndroidManifest.xml
+MERGED from [androidx.webkit:webkit:1.12.1] /home/mohamed/.gradle/caches/8.14.3/transforms/e8173489337ca2ab9708f2f16ba92db2/transformed/webkit-1.12.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.webkit:webkit:1.12.1] /home/mohamed/.gradle/caches/8.14.3/transforms/e8173489337ca2ab9708f2f16ba92db2/transformed/webkit-1.12.1/AndroidManifest.xml:5:5-44
 MERGED from [androidx.core:core:1.15.0] /home/mohamed/.gradle/caches/8.14.3/transforms/3c59f77c9b0d83709975ed3114fab729/transformed/core-1.15.0/AndroidManifest.xml:20:5-44
 MERGED from [androidx.core:core:1.15.0] /home/mohamed/.gradle/caches/8.14.3/transforms/3c59f77c9b0d83709975ed3114fab729/transformed/core-1.15.0/AndroidManifest.xml:20:5-44
 MERGED from [androidx.core:core-ktx:1.15.0] /home/mohamed/.gradle/caches/8.14.3/transforms/2ca507d8da3814680e789cb592c6e39b/transformed/core-ktx-1.15.0/AndroidManifest.xml:5:5-44
 MERGED from [androidx.core:core-ktx:1.15.0] /home/mohamed/.gradle/caches/8.14.3/transforms/2ca507d8da3814680e789cb592c6e39b/transformed/core-ktx-1.15.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/mohamed/.gradle/caches/8.14.3/transforms/c19e95c3d4a07ddaf5b58ec4a67678dd/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/mohamed/.gradle/caches/8.14.3/transforms/c19e95c3d4a07ddaf5b58ec4a67678dd/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
 MERGED from [androidx.interpolator:interpolator:1.0.0] /home/mohamed/.gradle/caches/8.14.3/transforms/42aaf3bfbd3786c06e03d52f60735f55/transformed/interpolator-1.0.0/AndroidManifest.xml:20:5-44
 MERGED from [androidx.interpolator:interpolator:1.0.0] /home/mohamed/.gradle/caches/8.14.3/transforms/42aaf3bfbd3786c06e03d52f60735f55/transformed/interpolator-1.0.0/AndroidManifest.xml:20:5-44
 MERGED from [androidx.lifecycle:lifecycle-runtime:2.6.2] /home/mohamed/.gradle/caches/8.14.3/transforms/a90d33cc4cbfaf9b0976c20481aa2136/transformed/lifecycle-runtime-2.6.2/AndroidManifest.xml:5:5-44
@@ -92,8 +97,6 @@ MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/moham
 MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/mohamed/.gradle/caches/8.14.3/transforms/a371bde5b9ef8a6c5c1315884f73a4a5/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:20:5-22:41
 MERGED from [androidx.arch.core:core-runtime:2.2.0] /home/mohamed/.gradle/caches/8.14.3/transforms/d1be3efbf29f22d9893ab8a637e3a194/transformed/core-runtime-2.2.0/AndroidManifest.xml:20:5-44
 MERGED from [androidx.arch.core:core-runtime:2.2.0] /home/mohamed/.gradle/caches/8.14.3/transforms/d1be3efbf29f22d9893ab8a637e3a194/transformed/core-runtime-2.2.0/AndroidManifest.xml:20:5-44
-MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/mohamed/.gradle/caches/8.14.3/transforms/c19e95c3d4a07ddaf5b58ec4a67678dd/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
-MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/mohamed/.gradle/caches/8.14.3/transforms/c19e95c3d4a07ddaf5b58ec4a67678dd/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
 MERGED from [com.tom-roush:pdfbox-android:2.0.27.0] /home/mohamed/.gradle/caches/8.14.3/transforms/db449f45b4b72cebd59306603e2620db/transformed/pdfbox-android-2.0.27.0/AndroidManifest.xml:5:5-7:41
 MERGED from [com.tom-roush:pdfbox-android:2.0.27.0] /home/mohamed/.gradle/caches/8.14.3/transforms/db449f45b4b72cebd59306603e2620db/transformed/pdfbox-android-2.0.27.0/AndroidManifest.xml:5:5-7:41
 	android:targetSdkVersion
