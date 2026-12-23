@@ -83,9 +83,18 @@ class SystemTtsEngine(context: Context) : TtsEngine {
     }
 
     private fun voiceLabel(v: Voice): String {
-        val lang = v.locale.getDisplayLanguage(Locale.ENGLISH)
-        val quality = if (v.features?.contains("network") == true) "network" else "offline"
-        return "${v.name} ($lang, $quality)"
+        // Android exposes only raw ids ("en-us-x-tpd-local"); the web UI shows
+        // human voice names. Derive a friendly label: locale display name +
+        // variant code + delivery, e.g. "English (United States) · tpd (offline)".
+        val localeName = v.locale.getDisplayName(Locale.ENGLISH)
+        val parts = v.name.split("-")
+        val variant = when {
+            parts.lastOrNull() == "language" -> "default"
+            parts.size >= 4 -> parts[3]
+            else -> ""
+        }
+        val quality = if (v.features?.contains("network") == true || v.name.lowercase().contains("-network")) "network" else "offline"
+        return if (variant.isNotBlank()) "$localeName · $variant ($quality)" else "$localeName ($quality)"
     }
 
     override fun speakOne(text: String, utteranceId: String, rate: Float, voiceId: String?) {
