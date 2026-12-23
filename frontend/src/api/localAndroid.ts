@@ -91,10 +91,28 @@ function toBackendProfile(p: LocalProfile): VoiceProfile {
   };
 }
 
+// Web preset catalogues, mirrored for display parity (greyed "not installed"
+// on Android until the phase-2 ONNX engines land — names are attributed
+// exactly as on the web, but no audio is faked for them).
+const POCKET_PRESETS = ['alba', 'azelma', 'cosette', 'eponine', 'fantine', 'javert', 'jean', 'marius']
+  .map(id => ({ id, label: id }));
+const KOKORO_PRESETS = [
+  ['af_alloy', 'Alloy', 'female'], ['af_aoede', 'Aoede', 'female'], ['af_bella', 'Bella', 'female'],
+  ['af_heart', 'Heart', 'female'], ['af_jessica', 'Jessica', 'female'], ['af_kore', 'Kore', 'female'],
+  ['af_nicole', 'Nicole', 'female'], ['af_nova', 'Nova', 'female'], ['af_river', 'River', 'female'],
+  ['af_sarah', 'Sarah', 'female'], ['af_sky', 'Sky', 'female'],
+  ['am_adam', 'Adam', 'male'], ['am_echo', 'Echo', 'male'], ['am_eric', 'Eric', 'male'],
+  ['am_fenrir', 'Fenrir', 'male'], ['am_liam', 'Liam', 'male'], ['am_michael', 'Michael', 'male'],
+  ['am_onyx', 'Onyx', 'male'], ['am_puck', 'Puck', 'male'], ['am_santa', 'Santa', 'male'],
+  ['bf_alice', 'Alice', 'female'], ['bf_emma', 'Emma', 'female'], ['bf_isabella', 'Isabella', 'female'],
+  ['bf_lily', 'Lily', 'female'], ['bm_daniel', 'Daniel', 'male'], ['bm_fable', 'Fable', 'male'],
+  ['bm_george', 'George', 'male'], ['bm_lewis', 'Lewis', 'male'],
+].map(([id, label, gender]) => ({ id, label, gender, language: 'en' }));
+
 export async function localVoices(): Promise<VoiceCatalog> {
   const profiles = (await db.profiles.orderBy('createdAt').toArray()).map(toBackendProfile);
   const systemVoices = bridgeVoices();
-  const phase2 = 'Available in phase 2 on Android (Pocket/Kokoro ONNX).';
+  const phase2 = 'Not installed on Android yet — arrives with the phase-2 ONNX engines.';
   return {
     profiles,
     engines: {
@@ -104,11 +122,11 @@ export async function localVoices(): Promise<VoiceCatalog> {
       },
       pocket: {
         id: 'pocket', label: 'Pocket (quality)', available: false, clone: true,
-        presets: [], note: `Cloned profiles are stored on-device; ${phase2}`,
+        presets: POCKET_PRESETS, note: `Cloned profiles are stored on-device; ${phase2}`,
       },
       kokoro: {
         id: 'kokoro', label: 'Kokoro (presets)', available: false, clone: false,
-        presets: [], note: phase2,
+        presets: KOKORO_PRESETS, note: phase2,
       },
       system: {
         id: 'system', label: 'Android system voice', available: true, clone: false,
