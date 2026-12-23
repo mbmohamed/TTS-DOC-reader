@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ttsdocreader.mobile.domain.CleanerTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-23T00:07:54.806Z" hostname="mohamed-IdeaPad-Gaming-3-15ACH6" time="0.076">
+  <properties/>
+  <testcase name="alternatingHeadersRemovedHeadingKept" classname="com.ttsdocreader.mobile.domain.CleanerTest" time="0.067"/>
+  <testcase name="dehyphenationAndFootnoteMarker" classname="com.ttsdocreader.mobile.domain.CleanerTest" time="0.003"/>
+  <testcase name="watermarkAndDownloadedFooterRemoved" classname="com.ttsdocreader.mobile.domain.CleanerTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
