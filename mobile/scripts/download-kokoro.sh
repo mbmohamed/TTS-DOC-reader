@@ -20,7 +20,8 @@ tar -xjf "$TMP/kokoro.tar.bz2" -C "$TMP" \
   kokoro-multi-lang-v1_0/tokens.txt \
   kokoro-multi-lang-v1_0/lexicon-us-en.txt \
   kokoro-multi-lang-v1_0/lexicon-gb-en.txt \
+  kokoro-multi-lang-v1_0/espeak-ng-data \
   kokoro-multi-lang-v1_0/LICENSE
-cp "$TMP"/kokoro-multi-lang-v1_0/* "$DEST"/
+cp -r "$TMP"/kokoro-multi-lang-v1_0/* "$DEST"/
 rm -rf "$TMP"
 echo "Kokoro model ready in $DEST ($(du -sh "$DEST" | cut -f1))"

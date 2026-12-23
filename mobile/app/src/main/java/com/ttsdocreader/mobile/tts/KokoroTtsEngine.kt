@@ -52,10 +52,15 @@ class KokoroTtsEngine(context: Context) : TtsEngine {
         synchronized(loadLock) {
             if (ready && tts != null) return true
             val ok = try {
+                // sherpa's Kokoro processor exits the process if the
+                // espeak-ng-data directory is not copied to writable storage
+                // (piper-phonemize-lexicon requires it for OOV words).
+                val dataDir = copyEspeakData()
                 val kokoro = OfflineTtsKokoroModelConfig(
                     model = "$MODEL_DIR/model.onnx",
                     voices = "$MODEL_DIR/voices.bin",
                     tokens = "$MODEL_DIR/tokens.txt",
+                    dataDir = dataDir,
                     lexicon = "$MODEL_DIR/lexicon-us-en.txt,$MODEL_DIR/lexicon-gb-en.txt",
                     lang = "en-us",
                 )
@@ -143,6 +148,34 @@ class KokoroTtsEngine(context: Context) : TtsEngine {
         thread.name = "kokoro-speak"
         workThread.set(thread)
         thread.start()
+    }
+
+    /** Copy bundled espeak-ng-data assets to filesDir (once) and return its path. */
+    private fun copyEspeakData(): String {
+        val dest = java.io.File(appContext.filesDir, "espeak-ng-data")
+        val marker = java.io.File(dest, ".copied")
+        if (!marker.exists()) {
+            dest.deleteRecursively()
+            dest.mkdirs()
+            fun copyDir(assetPath: String, outDir: java.io.File) {
+                for (name in appContext.assets.list(assetPath).orEmpty()) {
+                    val childAsset = "$assetPath/$name"
+                    val children = appContext.assets.list(childAsset)
+                    val out = java.io.File(outDir, name)
+                    if (!children.isNullOrEmpty()) {
+                        out.mkdirs()
+                        copyDir(childAsset, out)
+                    } else {
+                        appContext.assets.open(childAsset).use { input ->
+                            out.outputStream().use { input.copyTo(it) }
+                        }
+                    }
+                }
+            }
+            copyDir("$MODEL_DIR/espeak-ng-data", dest)
+            marker.writeText("ok")
+        }
+        return dest.absolutePath
     }
 
     private fun speakerIndex(voiceId: String?): Int {
