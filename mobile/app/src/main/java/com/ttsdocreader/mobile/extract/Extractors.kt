@@ -75,13 +75,13 @@ object PdfExtractor : DocumentExtractor {
                 val x0 = positions.minOf { it.x }
                 val x1 = positions.maxOf { it.x + it.width }
                 val yTop = pageHeight - positions.maxOf { it.y }
-                val yBot = pageHeight - positions.minOf { it.y - it.heightDescent }
+                val yBot = yTop + positions.maxOf { it.height }.coerceAtLeast(positions.first().fontSizeInPt)
                 val first = positions.first()
                 lines += TextBlock(
                     text = text, page = page, x0 = x0, y0 = yTop, x1 = x1, y1 = yBot,
                     pageWidth = pageWidth, pageHeight = pageHeight,
                     fontSize = first.fontSizeInPt,
-                    fontName = first.font?.baseFont?.name ?: "",
+                    fontName = first.font?.fontDescriptor?.fontName ?: first.font?.subType ?: "",
                 )
             }
             buckets.clear()

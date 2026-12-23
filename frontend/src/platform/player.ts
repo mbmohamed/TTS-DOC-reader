@@ -19,6 +19,8 @@ export interface PlayerCallbacks {
 
 export interface ConnectParams {
   sessionId: string; engine: string; voice: string; speed: number; start: number; introOffset: number;
+  /** Local (Android) mode only: chunks are already in the client. */
+  chunks?: import('../api/types').Chunk[];
 }
 
 interface QueuedItem { buf: AudioBuffer; api: number; gen: number }

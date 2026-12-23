@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.ttsdocreader.mobile.app-mergeDebugResources-40:/values-v21/values-v21.xml",
+            "outputFile": "com.ttsdocreader.mobile.app-mergeDebugResources-10:/values-v21/values-v21.xml",
             "map": [
                 {
-                    "source": "/home/mohamed/.gradle/caches/8.14.3/transforms/d0c409e7286b0c23b62284581c32166e/transformed/core-1.15.0/res/values-v21/values-v21.xml",
+                    "source": "/home/mohamed/.gradle/caches/8.14.3/transforms/3c59f77c9b0d83709975ed3114fab729/transformed/core-1.15.0/res/values-v21/values-v21.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,13",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4",

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.ttsdocreader.mobile.domain.SegmenterTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-23T00:07:54.926Z" hostname="mohamed-IdeaPad-Gaming-3-15ACH6" time="0.002">
+<testsuite name="com.ttsdocreader.mobile.domain.SegmenterTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-23T00:15:14.814Z" hostname="mohamed-IdeaPad-Gaming-3-15ACH6" time="0.003">
   <properties/>
   <testcase name="noSplitOnAbbrevInitialsDecimals" classname="com.ttsdocreader.mobile.domain.SegmenterTest" time="0.001"/>
   <testcase name="chunkBounds" classname="com.ttsdocreader.mobile.domain.SegmenterTest" time="0.001"/>

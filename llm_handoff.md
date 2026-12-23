@@ -266,7 +266,50 @@ in VB-4 after upload works.
   still all passes.
 - **Branch:** `feature/voicebox-voice-picker-ui` (needs VB-1 + VB-2/VB-3)
 
-## 8. Deferred queue (user will specify later — do not start unprompted)
+## 8. Android app (`feature/android-app`, off hexagonal-refactor tip)
+
+User directive: repack as a **lightweight, fully-offline Android app with
+the entire feature set**, UI **identical to the web UI** (no redesign/rebuilt
+assets — adjusted only to mobile layout, which the template already is).
+Servers were stopped first; desktop setup can be restarted anytime with the
+commands in §5.
+
+**Architecture:** native Kotlin shell (`mobile/`) hosting the identical
+built React frontend in a WebView (`file:///android_asset/index.html`,
+`VITE_BASE=./` build, HashRouter in Android mode). Kotlin is only native
+bridges underneath the unchanged UI:
+- `domain/` — pure-Kotlin ports of backend Cleaner/Normalizer/Segmenter
+  (+ restore/always-skip), JVM unit-tested (`DomainTest`).
+- `extract/` — PdfBox-Android (line positions), EPUB (zip+DOM/regex),
+  DOCX (zip+XML), HTML (Jsoup), TXT.
+- `tts/` — `TtsEngine` port + `SystemTtsEngine` (Android TTS) +
+  `PlayerController` (utterance sequencing, audio focus).
+- `bridge/AndroidBridge.kt` — JS bridge: `extractAndProcess` /
+  `processBlocks` (async, callId-correlated) returning backend-shaped
+  JSON, TTS speak/stop + `__ttsDone/__ttsError` callbacks, voice list.
+- `data/` — on-device document/voice stores (JSON files; voice samples
+  normalized to 24 kHz mono, mirroring backend VB-1 rules).
+- Frontend local mode (`frontend/src/api/localAndroid.ts`,
+  `platform/androidPlayer.ts`): when `window.AndroidBridge` exists, the
+  api client routes upload/process/voices to the bridge + IndexedDB
+  (Dexie) profiles; desktop mode unchanged. No `INTERNET` permission.
+
+**Phase-1 scope (built & verified):** import all formats + pasted text,
+on-device clean/normalize/segment, reader (pages/contents/skipped,
+restore/always-skip), transport (play/pause/resume/stop/skip/slider),
+system voices + previews, sampler (record/upload → WAV → register),
+skip settings. **Phase-2 tickets (queued):** MA-1 Junco ONNX on Android
+(phonemizer problem), MA-2 Pocket cloning + Kokoro presets via ONNX
+Runtime Android, MA-3 OCR (tess-two) for scanned PDFs, MA-4 device/emulator
+E2E. Cloned-profile playback therefore uses the system voice with a notice
+in phase 1 — do not claim parity for neural voices on Android yet.
+
+**Verification:** `./gradlew assembleDebug testDebugUnitTest` green;
+APK 13 MB, permissions = RECORD_AUDIO only (no INTERNET), identical UI
+assets present (`assets/index.html` etc.); **not** emulator/device-tested
+(no AVD/device on this machine — user sideloads via `adb install -r`).
+
+## 9. Deferred queue (user will specify later — do not start unprompted)
 
 - **VB-5** STT adapter in-memory (faster-whisper; Parakeet ONNX optional).
 - **VB-6** Voice commands: push-to-talk → pause/resume/next/prev/page/speed
@@ -279,7 +322,7 @@ in VB-4 after upload works.
 - Audiobook/export, personalities/LLM rewrite, multilingual — out of scope
   unless the user reopens the original spec.
 
-## 9. Lessons learned (don't reintroduce)
+## 10. Lessons learned (don't reintroduce)
 
 1. **Seek deadlock:** async consumer + thread producer over `asyncio.Queue` —
    the consumer must check cancellation on *timeout*, and the producer must
@@ -297,7 +340,7 @@ in VB-4 after upload works.
 5. **Junco:** use only in-memory APIs (`stream()`/call), never `save()`;
    instance is shared across connections → thread lock in adapter.
 
-## 10. Update protocol (for future agents)
+## 11. Update protocol (for future agents)
 
 After each ticket lands: (1) move it from “QUEUED” to a dated entry in the
 Applied work log with commit hash + verification evidence; (2) update §6 if

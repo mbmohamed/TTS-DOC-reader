@@ -5,7 +5,7 @@ import * as Tabs from '@radix-ui/react-tabs';
 import * as Toggle from '@radix-ui/react-toggle';
 import * as Select from '@radix-ui/react-select';
 import { useStore, type SkipSettings } from './store';
-import { api, ApiError } from './api/client';
+import { api, ApiError, isAndroidLocal } from './api/client';
 import { audioToWav24k } from './platform/wav';
 import { Button, Card, Modal } from './ui';
 import type { EngineId } from './api/types';
@@ -143,6 +143,7 @@ export function Voices() {
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const stopAudio = () => {
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    s.stopPreview();
     if (window.speechSynthesis) speechSynthesis.cancel();
     if (objectUrlRef.current) { URL.revokeObjectURL(objectUrlRef.current); objectUrlRef.current = null; }
     setPlayingKey(null); setLoadingKey(null);
@@ -151,11 +152,12 @@ export function Voices() {
     if (audioRef.current) audioRef.current.pause();
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
   }, []);
-  const playSample = (id: string) => {
+  const playSample = async (id: string) => {
     const key = `profile:${id}`;
     if (playingKey === key) { stopAudio(); return; }
     stopAudio();
-    const a = new Audio(api.voiceSampleUrl(id));
+    const src = isAndroidLocal() ? await api.localSampleObjectUrl(id) : api.voiceSampleUrl(id);
+    const a = new Audio(src);
     audioRef.current = a;
     setPlayingKey(key);
     a.onended = () => { if (audioRef.current === a) { audioRef.current = null; setPlayingKey(null); } };
@@ -168,6 +170,19 @@ export function Voices() {
     const key = `preset:${p.engine}:${p.voice}`;
     if (playingKey === key || loadingKey === key) { stopAudio(); return; }
     stopAudio();
+    if (isAndroidLocal()) {
+      if (p.engine !== 'system') {
+        s.set({ toast: 'Engine previews arrive in phase 2 on Android — preview the system voices instead.' });
+        return;
+      }
+      setPlayingKey(key);
+      try {
+        await s.previewVoice('Hello. This is a preview of the selected voice.', p.voice);
+      } finally {
+        setPlayingKey(prev => (prev === key ? null : prev));
+      }
+      return;
+    }
     if (p.engine === 'system') {
       const u = new SpeechSynthesisUtterance('Hello. This is a preview of the selected voice.');
       const match = speechSynthesis.getVoices().find(v => v.name === p.voice);
@@ -226,10 +241,11 @@ export function Voices() {
             {s.engine === 'pocket' && s.voice === v.id && <p className="mb-2 bg-green px-2 text-beige">✓ {t('Active')}</p>}
             <p className="font-mono text-sm">{v.duration_seconds.toFixed(1)} s · {v.source}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button onClick={() => playSample(v.id)}>{playingKey === `profile:${v.id}` ? '⏹ ' + t('Stop') : t('Play sample')}</Button>
+              <Button onClick={() => void playSample(v.id)}>{playingKey === `profile:${v.id}` ? '⏹ ' + t('Stop') : t('Play sample')}</Button>
               <Button kind="secondary" onClick={() => s.setEngineVoice('pocket', v.id)}>{t('Set active')}</Button>
-              <a className="inline-flex min-h-11 items-center border-[3px] border-ink bg-paper px-4 font-extrabold shadow-hard"
-                href={api.voiceExportUrl(v.id)}>{t('Export')}</a>
+              {!isAndroidLocal() &&
+                <a className="inline-flex min-h-11 items-center border-[3px] border-ink bg-paper px-4 font-extrabold shadow-hard"
+                  href={api.voiceExportUrl(v.id)}>{t('Export')}</a>}
               <Modal title={t('Delete') + ': ' + v.name} trigger={<Button>{t('Delete')}</Button>}>
                 <p>{v.description || t('No description')}</p>
                 <Button kind="destructive" onClick={() => void s.deleteVoice(v.id)}>⚠ {t('Delete voice')}</Button>

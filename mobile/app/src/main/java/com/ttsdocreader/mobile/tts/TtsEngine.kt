@@ -73,7 +73,7 @@ class SystemTtsEngine(context: Context) : TtsEngine {
 
     private fun voiceLabel(v: Voice): String {
         val lang = v.locale.getDisplayLanguage(Locale.ENGLISH)
-        val quality = when (v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NETWORK) == true) "network" else "offline"
+        val quality = if (v.features?.contains("network") == true) "network" else "offline"
         return "${v.name} ($lang, $quality)"
     }
 

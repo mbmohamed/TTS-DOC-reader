@@ -10,7 +10,7 @@ data class TextBlock(
     val fontName: String = "",
     val rotation: Float = 0f,
     val color: Int = 0,
-    val column: Int = 0,
+    var column: Int = 0,
     var order: Int = 0,
     var headingHint: Boolean = false,
 ) {

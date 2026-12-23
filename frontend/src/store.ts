@@ -9,6 +9,8 @@ import type {
   Chunk, DocInfo, EngineId, ProcessConfig, SkipRecord, Transport, VoiceCatalog,
 } from './api/types';
 import { BackendPlayer } from './platform/player';
+import { AndroidPlayer } from './platform/androidPlayer';
+import { isAndroidLocal } from './api/androidBridge';
 import { createStorage } from './platform/storage';
 
 export interface SessionDoc { sessionId: string; title: string; opened: number }
@@ -35,6 +37,8 @@ interface State {
   openPasted: (text: string) => Promise<boolean>;
   processCurrent: (keepIndex?: boolean) => Promise<void>;
   playToggle: () => Promise<void>;
+  previewVoice: (text: string, voiceId: string) => Promise<void>;
+  stopPreview: () => void;
   stop: () => Promise<void>;
   go: (i: number) => void;
   seek: (i: number) => void;
@@ -47,16 +51,18 @@ interface State {
   resetPrefs: () => void;
 }
 
-let player: BackendPlayer | null = null;
-function getPlayer(): BackendPlayer {
+type AnyPlayer = BackendPlayer | AndroidPlayer;
+let player: AnyPlayer | null = null;
+function getPlayer(): AnyPlayer {
   if (!player) {
-    player = new BackendPlayer({
-      onIndex: index => useStore.setState({ index }),
-      onTransport: transport => useStore.setState({ transport }),
-      onMeta: events => { if (events.length) useStore.setState({ toast: events.join(' ') }); },
-      onNotice: message => useStore.setState({ toast: message }),
-      onError: message => useStore.setState({ toast: message }),
-    });
+    const callbacks = {
+      onIndex: (index: number) => useStore.setState({ index }),
+      onTransport: (transport: Transport) => useStore.setState({ transport }),
+      onMeta: (events: string[]) => { if (events.length) useStore.setState({ toast: events.join(' ') }); },
+      onNotice: (message: string) => useStore.setState({ toast: message }),
+      onError: (message: string) => useStore.setState({ toast: message }),
+    };
+    player = isAndroidLocal() ? new AndroidPlayer(callbacks) : new BackendPlayer(callbacks);
   }
   return player;
 }
@@ -145,7 +151,19 @@ export const useStore = create<State>()(persist((set, get) => ({
     p.connect({
       sessionId: s.sessionId, engine: s.engine, voice: s.voice,
       speed: s.speed, start: s.index, introOffset: s.introText ? 1 : 0,
+      chunks: s.chunks,
     });
+  },
+
+  previewVoice: async (text, voiceId) => {
+    const p = getPlayer();
+    if (p instanceof AndroidPlayer) await p.preview(text, voiceId, get().speed);
+  },
+
+  stopPreview: () => {
+    const p = getPlayer();
+    if (p instanceof AndroidPlayer) p.stopPreview();
+    else if (window.speechSynthesis) speechSynthesis.cancel();
   },
 
   stop: async () => { await getPlayer().stop(); },
