@@ -6,3 +6,4 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+app/src/main/assets/kokoro-multi-lang-v1_0/

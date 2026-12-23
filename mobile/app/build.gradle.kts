@@ -42,6 +42,8 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // HTML parsing
     implementation("org.jsoup:jsoup:1.18.3")
+    // sherpa-onnx (Kokoro offline TTS, bundled espeak/lexicon frontend)
+    implementation("com.xdcobra.sherpa:sherpa-onnx:1.13.8-1")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -125,8 +125,8 @@ export async function localVoices(): Promise<VoiceCatalog> {
         presets: POCKET_PRESETS, note: `Cloned profiles are stored on-device; ${phase2}`,
       },
       kokoro: {
-        id: 'kokoro', label: 'Kokoro (presets)', available: false, clone: false,
-        presets: KOKORO_PRESETS, note: phase2,
+        id: 'kokoro', label: 'Kokoro (presets)', available: true, clone: false,
+        presets: KOKORO_PRESETS, note: 'Bundled offline in the app (sherpa-onnx).',
       },
       system: {
         id: 'system', label: 'Android system voice', available: true, clone: false,

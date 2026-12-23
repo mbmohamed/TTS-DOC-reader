@@ -3,9 +3,9 @@
 // page scripts run; in a desktop browser it is simply absent.
 export interface AndroidBridgeApi {
   ping(): string;
-  ttsVoices(): string;
-  ttsSpeak(utteranceId: string, text: string, rate: number, voiceId: string): void;
-  ttsStop(): void;
+  ttsVoices(engineId: string): string;
+  ttsSpeak(utteranceId: string, text: string, rate: number, voiceId: string, engineId: string): void;
+  ttsStop(engineId: string): void;
   extractAndProcess(callId: string, name: string, base64Data: string, configJson: string): void;
   processBlocks(callId: string, blocksJson: string, configJson: string, title: string, author: string, pageCount: number): void;
 }

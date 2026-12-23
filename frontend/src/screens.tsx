@@ -171,13 +171,13 @@ export function Voices() {
     if (playingKey === key || loadingKey === key) { stopAudio(); return; }
     stopAudio();
     if (isAndroidLocal()) {
-      if (p.engine !== 'system') {
-        s.set({ toast: 'Engine previews arrive in phase 2 on Android — preview the system voices instead.' });
+      if (p.engine !== 'system' && p.engine !== 'kokoro') {
+        s.set({ toast: 'Engine previews arrive in phase 2 on Android — preview the system or Kokoro voices instead.' });
         return;
       }
       setPlayingKey(key);
       try {
-        await s.previewVoice('Hello. This is a preview of the selected voice.', p.voice);
+        await s.previewVoice('Hello. This is a preview of the selected voice.', p.voice, p.engine);
       } finally {
         setPlayingKey(prev => (prev === key ? null : prev));
       }

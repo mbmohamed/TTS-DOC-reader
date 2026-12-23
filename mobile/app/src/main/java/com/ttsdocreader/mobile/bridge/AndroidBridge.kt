@@ -12,7 +12,9 @@ import com.ttsdocreader.mobile.domain.Segmenter
 import com.ttsdocreader.mobile.domain.SkipRecord
 import com.ttsdocreader.mobile.domain.TextBlock
 import com.ttsdocreader.mobile.extract.Extractors
+import com.ttsdocreader.mobile.tts.KokoroTtsEngine
 import com.ttsdocreader.mobile.tts.SystemTtsEngine
+import com.ttsdocreader.mobile.tts.TtsEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -35,7 +37,10 @@ class AndroidBridge(
         Thread(r, "android-bridge").apply { isDaemon = true }
     }
     private val engine = SystemTtsEngine(context.applicationContext)
+    private val kokoro = KokoroTtsEngine(context.applicationContext)
     @Volatile private var engineReady = false
+
+    private fun engineFor(id: String): TtsEngine = if (id == "kokoro") kokoro else engine
 
     init {
         engine.onUtteranceDone = { id ->
@@ -44,8 +49,17 @@ class AndroidBridge(
         engine.onUtteranceError = { id ->
             evalJs("window.__ttsError && window.__ttsError(${jsString(id)}, 'Speech error — is an offline English voice installed?')")
         }
+        kokoro.onUtteranceDone = { id ->
+            evalJs("window.__ttsDone && window.__ttsDone(${jsString(id)})")
+        }
+        kokoro.onUtteranceError = { id ->
+            evalJs("window.__ttsError && window.__ttsError(${jsString(id)}, 'Kokoro speech error')")
+        }
         engine.init { ready ->
             engineReady = ready
+            evalJs("window.__ttsReady && window.__ttsReady($ready)")
+        }
+        kokoro.init { ready ->
             evalJs("window.__ttsReady && window.__ttsReady($ready)")
         }
     }
@@ -53,21 +67,22 @@ class AndroidBridge(
     fun dispose() {
         executor.shutdownNow()
         engine.shutdown()
+        kokoro.shutdown()
     }
 
     @JavascriptInterface fun ping(): String = "android"
 
-    @JavascriptInterface fun ttsVoices(): String {
+    @JavascriptInterface fun ttsVoices(engineId: String): String {
         val arr = JSONArray()
-        for (v in engine.voices()) arr.put(JSONObject().put("id", v.id).put("label", v.label))
+        for (v in engineFor(engineId).voices()) arr.put(JSONObject().put("id", v.id).put("label", v.label))
         return arr.toString()
     }
 
-    @JavascriptInterface fun ttsSpeak(utteranceId: String, text: String, rate: Double, voiceId: String) {
-        engine.speakOne(text, utteranceId, rate.toFloat(), voiceId.ifBlank { null })
+    @JavascriptInterface fun ttsSpeak(utteranceId: String, text: String, rate: Double, voiceId: String, engineId: String) {
+        engineFor(engineId).speakOne(text, utteranceId, rate.toFloat(), voiceId.ifBlank { null })
     }
 
-    @JavascriptInterface fun ttsStop() = engine.stop()
+    @JavascriptInterface fun ttsStop(engineId: String) = engineFor(engineId).stop()
 
     @JavascriptInterface
     fun extractAndProcess(callId: String, name: String, base64Data: String, configJson: String) {

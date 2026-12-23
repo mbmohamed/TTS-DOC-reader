@@ -45,8 +45,12 @@ export class AndroidPlayer {
     if (!bridge) return Promise.reject(new Error('Android bridge unavailable'));
     return new Promise<void>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      const voice = bridgeVoices().some(v => v.id === this.voiceId) ? this.voiceId : '';
-      bridge.ttsSpeak(id, text, this.rate, voice);
+      // System voices must exist on-device; neural preset ids pass through
+      // to their engine (Kokoro) which validates them itself.
+      const voice = this.engine === 'system'
+        ? (bridgeVoices('system').some(v => v.id === this.voiceId) ? this.voiceId : '')
+        : this.voiceId;
+      bridge.ttsSpeak(id, text, this.rate, voice, this.engine);
     });
   }
 
@@ -81,9 +85,9 @@ export class AndroidPlayer {
     this.rate = params.speed;
     this.voiceId = params.voice;
     this.engine = params.engine;
-    if (this.engine !== 'system' && !this.noticedEngine) {
+    if (this.engine !== 'system' && this.engine !== 'kokoro' && !this.noticedEngine) {
       this.noticedEngine = true;
-      this.cb.onNotice('On Android, playback uses the system voice for now (neural engines arrive in phase 2).');
+      this.cb.onNotice('On Android, playback uses the system voice for now (Junco/Pocket engines arrive in phase 2).');
     }
     this.setTransport('playing');
     void this.runLoop(this.gen);
@@ -92,7 +96,7 @@ export class AndroidPlayer {
   async pause(): Promise<void> {
     if (this.transport !== 'playing') return;
     this.setTransport('paused');
-    getBridge()?.ttsStop();
+    getBridge()?.ttsStop(this.engine);
     this.rejectAllPending();
   }
 
@@ -104,7 +108,7 @@ export class AndroidPlayer {
 
   async stop(): Promise<void> {
     this.gen++;
-    getBridge()?.ttsStop();
+    getBridge()?.ttsStop(this.engine);
     this.rejectAllPending();
     this.setTransport('idle');
   }
@@ -119,17 +123,18 @@ export class AndroidPlayer {
     this.index = index;
     if (this.transport === 'idle') { this.cb.onIndex(index); return; }
     this.gen++;
-    getBridge()?.ttsStop();
+    getBridge()?.ttsStop(this.engine);
     this.rejectAllPending();
     this.setTransport('playing');
     void this.runLoop(this.gen);
   }
 
   /** One-shot preview line; stops ongoing playback. Resolves when finished/stopped. */
-  async preview(text: string, voiceId: string, rate = 1): Promise<void> {
+  async preview(text: string, voiceId: string, rate = 1, engine = 'system'): Promise<void> {
     this.registerHooks();
     await this.stop();
     this.voiceId = voiceId;
+    this.engine = engine;
     this.rate = rate;
     try {
       await this.speakOnce('preview', text);
@@ -137,16 +142,16 @@ export class AndroidPlayer {
   }
 
   stopPreview(): void {
-    getBridge()?.ttsStop();
+    getBridge()?.ttsStop(this.engine);
     const p = this.pending.get('preview');
     if (p) { this.pending.delete('preview'); p.resolve(); }
   }
 }
 
-export function bridgeVoices(): { id: string; label: string }[] {
+export function bridgeVoices(engine = 'system'): { id: string; label: string }[] {
   if (!isAndroidLocal()) return [];
   try {
-    return JSON.parse(getBridge()?.ttsVoices() ?? '[]') as { id: string; label: string }[];
+    return JSON.parse(getBridge()?.ttsVoices(engine) ?? '[]') as { id: string; label: string }[];
   } catch {
     return [];
   }

@@ -37,7 +37,7 @@ interface State {
   openPasted: (text: string) => Promise<boolean>;
   processCurrent: (keepIndex?: boolean) => Promise<void>;
   playToggle: () => Promise<void>;
-  previewVoice: (text: string, voiceId: string) => Promise<void>;
+  previewVoice: (text: string, voiceId: string, engine?: string) => Promise<void>;
   stopPreview: () => void;
   stop: () => Promise<void>;
   go: (i: number) => void;
@@ -155,9 +155,9 @@ export const useStore = create<State>()(persist((set, get) => ({
     });
   },
 
-  previewVoice: async (text, voiceId) => {
+  previewVoice: async (text, voiceId, engine = 'system') => {
     const p = getPlayer();
-    if (p instanceof AndroidPlayer) await p.preview(text, voiceId, get().speed);
+    if (p instanceof AndroidPlayer) await p.preview(text, voiceId, get().speed, engine);
   },
 
   stopPreview: () => {
