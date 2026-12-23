@@ -15,6 +15,10 @@ data class CleanerConfig(
     val skipBibliography: Boolean = true,
     /** Mid-page learned boilerplate: keep + flag (default) or skip. */
     val learnedMidpageSkip: Boolean = false,
+    /** Fingerprints the user explicitly restored — always kept. */
+    val restoredFingerprints: Set<String> = emptySet(),
+    /** Extra always-skip regex patterns for this document. */
+    val extraPatterns: List<String> = emptyList(),
 )
 
 /**
@@ -89,6 +93,7 @@ object Cleaner {
     }
 
     fun clean(blocksSorted: List<TextBlock>, config: CleanerConfig = CleanerConfig()): CleanResult {
+        val extraRegexes = config.extraPatterns.mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
         val blocks = blocksSorted.sortedBy { it.order }
         val pages = blocks.map { it.page }.distinct()
         val pageCount = pages.maxOrNull() ?: 0
@@ -163,6 +168,7 @@ object Cleaner {
                 skipped += SkipRecord(b.page, reason, b.text.trim(), score, fp)
             }
             if (text.isEmpty()) { skip("page_number", 1f); continue }
+            if (fp in config.restoredFingerprints) { kept += b; continue }
             if (abs(b.rotation) > 15f) { skip("watermark", 0.92f); continue }
             val repeatedAnywhere = (linePages[fp]?.size ?: 0) >= maxOf(3, (0.3f * maxOf(1, pageCount)).roundToInt())
             val r = (b.color shr 16) and 0xFF; val g = (b.color shr 8) and 0xFF; val bl = b.color and 0xFF
@@ -199,7 +205,7 @@ object Cleaner {
                 val count = bandCounts[Triple(band, b.page % 2, fp)]?.size ?: 0
                 if (count >= threshold(b.page % 2)) { skip(band, 0.95f); continue }
             }
-            if (text.length <= 200 && PARASITE_PATTERNS.any { it.containsMatchIn(text) }) { skip("parasite", 0.93f); continue }
+            if (text.length <= 200 && (PARASITE_PATTERNS + extraRegexes).any { it.containsMatchIn(text) }) { skip("parasite", 0.93f); continue }
             if (Regex("^(https?://|www\\.)\\S+$").matches(text) || Regex("^\\S+@\\S+\\.\\S+$").matches(text)) {
                 skip("parasite", 0.95f); continue
             }

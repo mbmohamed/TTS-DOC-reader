@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -29,6 +28,12 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    sourceSets {
+        getByName("main") {
+            // The identical React frontend build (built with VITE_BASE=./).
+            assets.srcDirs("../../frontend/dist")
+        }
+    }
 }
 
 dependencies {
