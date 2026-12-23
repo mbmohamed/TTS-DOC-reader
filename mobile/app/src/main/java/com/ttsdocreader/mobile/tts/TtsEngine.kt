@@ -65,8 +65,19 @@ class SystemTtsEngine(context: Context) : TtsEngine {
 
     override fun voices(): List<VoiceOption> {
         val t = tts ?: return emptyList()
+        // Only *installed, offline* voices: Android lists downloadable and
+        // network voices too, and setVoice() silently no-ops for those —
+        // every such preset then collapses to the one installed default.
         return t.voices.orEmpty()
             .filter { it.locale.language.startsWith("en") }
+            .filter { v ->
+                // Google TTS encodes delivery in the name (-local = installed
+                // offline, -network = streaming) and may not flag features.
+                if (v.name.lowercase().contains("-network")) return@filter false
+                val f = v.features
+                f == null || (!f.contains("notInstalled") && !f.contains("network"))
+            }
+            .distinctBy { it.name }
             .sortedBy { it.name }
             .map { VoiceOption(it.name, voiceLabel(it)) }
     }
@@ -82,7 +93,28 @@ class SystemTtsEngine(context: Context) : TtsEngine {
         if (!ready) return
         t.setSpeechRate(rate.coerceIn(0.5f, 3f))
         if (!voiceId.isNullOrBlank()) {
-            t.voices.orEmpty().firstOrNull { it.name == voiceId }?.let { t.voice = it }
+            val all = t.voices.orEmpty()
+            val chosen = all.firstOrNull { it.name == voiceId }
+            var applied = false
+            if (chosen != null) {
+                val res = t.setVoice(chosen)
+                applied = res == TextToSpeech.SUCCESS
+                if (!applied) {
+                    android.util.Log.w("TTS", "setVoice($voiceId) -> $res (not installed?)")
+                }
+            }
+            if (!applied) {
+                // Fall back explicitly to the first installed English voice
+                // rather than whatever the engine happens to keep.
+                val fallback = all.firstOrNull { v ->
+                    v.locale.language.startsWith("en") && !v.name.lowercase().contains("-network") &&
+                        (v.features == null || (!v.features.contains("notInstalled") && !v.features.contains("network")))
+                }
+                if (fallback != null && fallback.name != voiceId) {
+                    android.util.Log.w("TTS", "voice $voiceId unavailable, using ${fallback.name}")
+                    t.setVoice(fallback)
+                }
+            }
         }
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
