@@ -2,8 +2,11 @@ package com.ttsdocreader.mobile
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -21,6 +24,9 @@ import com.ttsdocreader.mobile.bridge.AndroidBridge
 class MainActivity : Activity() {
     private var webView: WebView? = null
     private var bridge: AndroidBridge? = null
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    companion object { private const val FILE_CHOOSER_REQUEST = 1001 }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +53,24 @@ class MainActivity : Activity() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
             }
+
+            // File inputs (<input type=file> in Library/Sampler) do nothing
+            // unless the host shows a chooser — route to the system picker.
+            override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams,
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                return try {
+                    startActivityForResult(fileChooserParams.createIntent(), FILE_CHOOSER_REQUEST)
+                    true
+                } catch (e: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    false
+                }
+            }
         }
         // Serve APK assets over a virtual HTTPS origin: plain file:// would
         // block ES-module scripts and break storage. SPA routes are served
@@ -65,7 +89,19 @@ class MainActivity : Activity() {
         setContentView(view)
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            val callback = filePathCallback
+            filePathCallback = null
+            callback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        } else {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun onDestroy() {
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
         bridge?.dispose()
         webView?.destroy()
         super.onDestroy()
