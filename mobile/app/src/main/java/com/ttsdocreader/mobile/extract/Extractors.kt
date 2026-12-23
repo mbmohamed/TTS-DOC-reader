@@ -70,7 +70,19 @@ object PdfExtractor : DocumentExtractor {
 
         fun finishPage() {
             for ((_, positions) in buckets) {
-                val text = positions.joinToString("") { it.unicode ?: "" }.trim()
+                // Join in x-order, inserting a space where the horizontal gap
+                // between fragments is wide enough (number/title columns etc).
+                val sb = StringBuilder()
+                var prevEnd = Double.NEGATIVE_INFINITY
+                for (pos in positions.sortedBy { it.x }) {
+                    val unicode = pos.unicode ?: continue
+                    if (sb.isNotEmpty() && pos.x - prevEnd > pos.fontSizeInPt * 0.25f &&
+                        !sb.last().isWhitespace() && !unicode.startsWith(" ")
+                    ) sb.append(' ')
+                    sb.append(unicode)
+                    prevEnd = maxOf(prevEnd, (pos.x + pos.width).toDouble())
+                }
+                val text = sb.toString().trim()
                 if (text.isEmpty()) continue
                 val x0 = positions.minOf { it.x }
                 val x1 = positions.maxOf { it.x + it.width }
