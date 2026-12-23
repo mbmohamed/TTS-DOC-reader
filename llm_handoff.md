@@ -309,6 +309,41 @@ APK 13 MB, permissions = RECORD_AUDIO only (no INTERNET), identical UI
 assets present (`assets/index.html` etc.); **not** emulator/device-tested
 (no AVD/device on this machine — user sideloads via `adb install -r`).
 
+**Session update 2026-12-23 (wrap-up state — read this first next session):**
+- Branch `feature/android-app` tip at wrap-up: `92f2aec`. Desktop servers
+  STOPPED (ports 8765/5173 free). Next session: restart only if desktop
+  testing is needed (`serve --port 8765` + `cd frontend && npm run dev`).
+- Phone: Infinix X6525 paired via Wi-Fi adb (`192.168.1.7:43771` at wrap-up;
+  port may change — rediscover with `adb mdns services`). Installed APK =
+  picker-fix build; **spacing fix (`92f2aec`) is committed/compiled but NOT
+  yet installed** — first step next session: rebuild + reinstall:
+  `cd mobile && VITE_BASE=./ ../frontend build first, then ./gradlew assembleDebug`
+  (exact: frontend `VITE_BASE=./ npm run build`, mobile
+  `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ANDROID_SDK_ROOT=/mnt/data2/android-sdk ./gradlew assembleDebug`,
+  `adb install -r app/build/outputs/apk/debug/app-debug.apk`).
+- **Kokoro bundled (MA-2 partial, `b87536d`):** sherpa-onnx AAR (XDcobra
+  Maven repack of k2-fsa) + multi-lang v1.0 model in APK assets via
+  `mobile/scripts/download-kokoro.sh` (gitignored, ~350 MB). Lazy init
+  (4 GB device OOM'd on eager load). **Preview crash root cause found in
+  logcat:** sherpa native `exit(1)` when `espeak-ng-data` missing →
+  fixed in `dd9293b` (bundled 17 MB data + copy to filesDir + `dataDir`),
+  APK with fix installed, **but preview re-test was not completed**
+  (phone screen locked). **FIRST TASK next session: unlock phone →
+  Voices → search "Heart" → ▶ Preview; confirm Kokoro voice plays and
+  app survives (watch `adb logcat | grep KokoroTts`); if it still dies,
+  fall back to int8-en model (103 MB, 11 voices) per MA-2 note.**
+- **File upload fixed (`d8ec6da`):** WebView `onShowFileChooser` was
+  missing (picker never opened) — implemented + verified on-device
+  (picker opens, PDF picks, extraction→Reader works; spacing defect seen
+  in that PDF fixed by `92f2aec`, needs reinstall to take effect).
+- **Blank-screen fix:** `WebViewAssetLoader` (virtual HTTPS origin) —
+  `file://` blocks ES modules. Never revert to file:// loading.
+- Voice list fixes: installed-offline filtering (`67440da`), human-readable
+  labels (`e23d051`), web preset names attributed greyed (`665383f`;
+  Kokoro names now backed by the bundled engine).
+- Junco (MA-1 phonemizer) and Pocket (MA-3, gated embeddings + porting
+  `pocket_tts_onnx.py` generation loop) remain greyed/not installed.
+
 ## 9. Deferred queue (user will specify later — do not start unprompted)
 
 - **VB-5** STT adapter in-memory (faster-whisper; Parakeet ONNX optional).
